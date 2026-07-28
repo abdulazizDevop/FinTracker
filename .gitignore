@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.env.local
+.DS_Store
+
+# Backend
+backend/dist/
+backend/node_modules/
+
+# Deploy
+deploy/.env
+deploy/www/
+deploy/backups/

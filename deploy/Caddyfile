@@ -1,0 +1,39 @@
+# Caddy — avtomatik HTTPS (Let's Encrypt) va statik fayllar.
+#
+# {$DOMAIN} muhitdan keladi (docker-compose environment).
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# API — backend'ga.
+	handle /api/* {
+		reverse_proxy backend:3000
+	}
+
+	# Qolgan hammasi — SPA.
+	handle {
+		root * /srv
+
+		header {
+			# Xavfsizlik sarlavhalari.
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			# Ilova tashqi resurs yuklamaydi; `blob:` PDF va chek rasmlari uchun.
+			Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+			-Server
+		}
+
+		# Xeshlangan asset'lar bir yil keshlanadi — nomida xesh bor.
+		@immutable path /assets/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+		# Service Worker keshlanmasligi kerak, aks holda yangilanish yetmaydi.
+		@sw path /sw.js /registerSW.js /manifest.webmanifest
+		header @sw Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		file_server
+	}
+}

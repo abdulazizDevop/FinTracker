@@ -1,0 +1,86 @@
+# «Имран Окна» — Timeweb Cloud 50 (2 vCPU / 4 GB / 50 GB) uchun.
+#
+# Uch konteyner: Caddy (HTTPS + statika) → backend → PostgreSQL.
+# Ishga tushirish: docker compose up -d --build
+
+name: imran
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-imran}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD не задан в .env}
+      POSTGRES_DB: ${POSTGRES_DB:-imran}
+      # Rus tilidagi saralash uchun.
+      LANG: ru_RU.utf8
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      # Kunlik pg_dump shu papkaga tushadi.
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-imran} -d ${POSTGRES_DB:-imran}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Baza tashqariga chiqarilmaydi — faqat ichki tarmoq.
+    expose:
+      - "5432"
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-imran}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-imran}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET не задан в .env}
+      JWT_HOURS: ${JWT_HOURS:-12}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@example.com}
+      CORS_ORIGINS: https://${DOMAIN:?DOMAIN не задан в .env}
+      DEFAULT_PASSWORD: ${DEFAULT_PASSWORD:-8088}
+      BACKUP_KEEP: ${BACKUP_KEEP:-30}
+      NODE_ENV: production
+    expose:
+      - "3000"
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Frontend build natijasi (npm run build → dist/)
+      - ./www:/srv:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+volumes:
+  db_data:
+  caddy_data:
+  caddy_config:
