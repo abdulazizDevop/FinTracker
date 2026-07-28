@@ -29,6 +29,21 @@ apt update && apt install -y docker-ce docker-ce-cli containerd.io docker-buildx
 ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
 ```
 
+**Docker Hub limitini darhol chetlab o'ting.** Docker Hub anonim pull'ni
+soatiga 10 taga cheklaydi va bu **IP bo'yicha** hisoblanadi — datacenter IP si
+boshqa mijozlar bilan bo'lishilgani uchun kvota deyarli har doim tugagan
+bo'ladi (`429 Too Many Requests`). Google keshi buni hal qiladi:
+
+```bash
+cat > /etc/docker/daemon.json <<'EOF'
+{
+  "registry-mirrors": ["https://mirror.gcr.io"]
+}
+EOF
+systemctl restart docker && sleep 3
+docker info 2>/dev/null | grep -A2 "Registry Mirrors"
+```
+
 > **Muhim:** Caddy HTTPS sertifikatini olishi uchun domenning A-yozuvi server
 > IP siga qaratilgan bo'lishi va 80/443 portlari ochiq bo'lishi shart.
 
@@ -60,16 +75,12 @@ git clone https://github.com/abdulazizDevop/FinTracker.git .
 
 ## 4. Sirlarni yaratish
 
-Kalitlar serverda tug'iladi va u yerdan chiqmaydi:
+Kalitlar serverda tug'iladi va u yerdan chiqmaydi. VAPID (push) kalitlari
+keyinroq, 7-bosqichda qo'shiladi — ular backend image ichida yasaladi,
+shunda internetga ham, `npm install` ga ham bog'liq bo'lmaydi.
 
 ```bash
 cd /opt/imran/deploy
-
-VAPID=$(docker run --rm node:22-alpine sh -c \
-  "npm i -s web-push >/dev/null 2>&1 && node -e \"
-    const k=require('web-push').generateVAPIDKeys();
-    console.log('VAPID_PUBLIC_KEY='+k.publicKey);
-    console.log('VAPID_PRIVATE_KEY='+k.privateKey);\"")
 
 cat > .env <<EOF
 DOMAIN=ВАШ_ДОМЕН
@@ -78,7 +89,6 @@ POSTGRES_DB=imran
 POSTGRES_PASSWORD=$(openssl rand -base64 32 | tr -d '/+=')
 JWT_SECRET=$(openssl rand -base64 48)
 JWT_HOURS=12
-$VAPID
 VAPID_SUBJECT=mailto:admin@ВАШ_ДОМЕН
 DEFAULT_PASSWORD=8088
 BACKUP_KEEP=30
@@ -115,10 +125,43 @@ Tekshirish:
 
 ```bash
 curl -s https://ВАШ_ДОМЕН/api/health | jq
-# {"ok":true,"pushEnabled":true,"mustChangePassword":true,...}
+# {"ok":true,"pushEnabled":false,"mustChangePassword":true,...}
 ```
 
-## 7. Birinchi kirish
+Shu bosqichda `pushEnabled` hali `false` — bu normal.
+
+## 7. Push'ni yoqish
+
+Kalitlar backend image ichida yasaladi (`web-push` u yerda allaqachon bor):
+
+```bash
+cd /opt/imran/deploy
+
+docker compose run --rm --no-deps backend \
+  node -e 'const k=require("web-push").generateVAPIDKeys();
+           console.log("VAPID_PUBLIC_KEY="+k.publicKey);
+           console.log("VAPID_PRIVATE_KEY="+k.privateKey)' \
+  | tr -d "\r" > /tmp/vapid.txt
+
+# Ikkita to'liq qator borligini ko'ring, keyin .env ga qo'shing
+sed -i '/^VAPID_PUBLIC_KEY=/d; /^VAPID_PRIVATE_KEY=/d' .env
+cat /tmp/vapid.txt >> .env
+shred -u /tmp/vapid.txt 2>/dev/null || rm -f /tmp/vapid.txt
+
+docker compose up -d backend
+sleep 6
+curl -s https://ВАШ_ДОМЕН/api/health
+# "pushEnabled":true bo'lishi kerak
+```
+
+> **Maxfiy kalitni hech qayerga nusxalamang.** U faqat `.env` da qolsin.
+> Almashtirilsa barcha mavjud push obunalari kuchini yo'qotadi — foydalanuvchilar
+> qayta yoqishlari kerak bo'ladi.
+
+Frontend'ni qayta yig'ish shart emas: u ochiq kalitni `/api/health` dan
+ish paytida oladi.
+
+## 8. Birinchi kirish
 
 1. Telefonda `https://ВАШ_ДОМЕН` ni oching
 2. Parol: `8088`
@@ -129,7 +172,7 @@ curl -s https://ВАШ_ДОМЕН/api/health | jq
 5. «Ещё → Push при закрытом приложении» ni yoqing va
    «Отправить проверочное уведомление» bilan tekshiring
 
-## 8. Kunlik zaxira
+## 9. Kunlik zaxira
 
 ```bash
 crontab -e
@@ -142,7 +185,7 @@ crontab -e
 Nusxalar `deploy/backups/` da, 30 kundan eskilari avtomatik o'chadi.
 Serverdan tashqariga ham chiqarish tavsiya etiladi (Timeweb S3, ~2 ₽/GB).
 
-## 9. Yangilash
+## 10. Yangilash
 
 ```bash
 cd /opt/imran
@@ -181,6 +224,8 @@ serverni yeb qo'ymaydi.
 | Push kelmaydi (hammada) | VAPID yo'q | `.env` da kalitlar bormi, `/api/health` da `pushEnabled` |
 | «Сервер недоступен» | CORS | `.env` dagi `DOMAIN` build paytidagi `VITE_API_URL` bilan mos kelsinmi |
 | Build OOM | 2 GB RAM | swap qo'shing yoki lokal build qiling |
+| `429 Too Many Requests` image tortishda | Docker Hub IP limiti | `daemon.json` da `mirror.gcr.io` (1-bosqich) |
+| `pushEnabled: false` | VAPID `.env` da yo'q | 7-bosqichni takrorlang, `grep VAPID .env` |
 
 ## Xavfsizlik eslatmasi
 
