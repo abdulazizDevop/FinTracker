@@ -7,6 +7,7 @@
 
 import {
   createsDebt,
+  isImmediatePayment,
   idb,
   newId,
   nowIso,
@@ -128,13 +129,15 @@ export async function createSale(input: SaleInput): Promise<SaleResult> {
   // Daromad transaction'dan tashqarida — u maqsadlarni ham to'ldiradi va
   // bajarilgan maqsadlar ro'yxatini qaytaradi (push uchun kerak).
   let completedGoals: Goal[] = [];
-  if (input.paymentType === 'cash') {
+  if (isImmediatePayment(input.paymentType)) {
     const res = await addSystemIncome({
       description: `Накладная № ${invoice.number} — ${customer}`,
       amount: total,
       date,
       source: 'sale',
       refId: invoice.id,
+      // Naqd va o'tkazma bir xil hisoblanadi, lekin kanal saqlanadi.
+      method: input.paymentType === 'transfer' ? 'transfer' : 'cash',
     });
     completedGoals = res.completedGoals;
   }

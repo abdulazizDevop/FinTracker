@@ -105,6 +105,8 @@ function AnalyticsView({
       'Месяц': formatMonth(m.month),
       'Продажи': Math.round(m.sales),
       'Поступления': Math.round(m.revenue),
+      'Наличными': Math.round(m.revenueCash),
+      'Переводом': Math.round(m.revenueTransfer),
       'Себестоимость': Math.round(m.cogs),
       'Валовая прибыль': Math.round(m.grossProfit),
       'Расходы': Math.round(m.expenses),
@@ -154,6 +156,13 @@ function AnalyticsView({
 
         <div className="mt-4 pt-4 border-t border-white/10 space-y-2">
           <Line label="Поступления" value={current.revenue} tone="plus" />
+          {/* Sverka uchun: pul qaysi kanal orqali kelgan */}
+          {current.revenue > 0 && (
+            <div className="flex justify-between text-[10px] opacity-40 pl-3 gap-2">
+              <span>наличными {formatCurrency(current.revenueCash)}</span>
+              <span>переводом {formatCurrency(current.revenueTransfer)}</span>
+            </div>
+          )}
           <Line label="Себестоимость проданного" value={-current.cogs} tone="minus" />
           <Line label="Расходы" value={-current.expenses} tone="minus" />
         </div>
@@ -300,6 +309,8 @@ function AnalyticsView({
                   <div className="glass-inner rounded-2xl p-3 my-1.5 space-y-1.5 animate-fade-in-scale">
                     <Detail label="Продажи" value={m.sales} />
                     <Detail label="Поступления" value={m.revenue} />
+                    <Detail label="— наличными" value={m.revenueCash} muted />
+                    <Detail label="— переводом" value={m.revenueTransfer} muted />
                     <Detail label="Себестоимость" value={m.cogs} />
                     <Detail label="Валовая прибыль" value={m.grossProfit} />
                     <Detail label="Расходы" value={m.expenses} />
@@ -407,6 +418,8 @@ function PeriodView({ data }: { data: Parameters<typeof periodReport>[0] }) {
           { 'Показатель': 'Продаж, шт', 'Значение': report.salesCount },
           { 'Показатель': 'Продажи', 'Значение': Math.round(report.sales) },
           { 'Показатель': 'Поступления', 'Значение': Math.round(report.revenue) },
+          { 'Показатель': '— наличными', 'Значение': Math.round(report.revenueCash) },
+          { 'Показатель': '— переводом', 'Значение': Math.round(report.revenueTransfer) },
           { 'Показатель': 'Себестоимость', 'Значение': Math.round(report.cogs) },
           { 'Показатель': 'Валовая прибыль', 'Значение': Math.round(report.grossProfit) },
           { 'Показатель': 'Расходы', 'Значение': Math.round(report.expenses) },
@@ -500,6 +513,12 @@ function PeriodView({ data }: { data: Parameters<typeof periodReport>[0] }) {
 
         <div className="mt-4 pt-4 border-t border-white/10 space-y-2">
           <Line label="Поступления" value={report.revenue} tone="plus" />
+          {report.revenue > 0 && (
+            <div className="flex justify-between text-[10px] opacity-40 pl-3 gap-2">
+              <span>наличными {formatCurrency(report.revenueCash)}</span>
+              <span>переводом {formatCurrency(report.revenueTransfer)}</span>
+            </div>
+          )}
           <Line label="Себестоимость проданного" value={-report.cogs} tone="minus" />
           <Line label="Расходы" value={-report.expenses} tone="minus" />
         </div>

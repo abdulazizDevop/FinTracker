@@ -61,19 +61,31 @@ export interface InvoiceItem {
 }
 
 /**
- * 'cash'        — pul darhol keldi;
+ * 'cash'        — naqd pul darhol keldi;
+ * 'transfer'    — pul o'tkazma bilan darhol keldi;
  * 'credit'      — qarzga berildi: sotuv yakuniy, tovar qaytmaydi;
  * 'consignment' — realizatsiyaga berildi: sotuv hali yakuniy emas,
  *                 sotilmagan tovar qaytib kelishi mumkin.
  *
+ * Naqd va o'tkazma buxgalteriya jihatidan bir xil — farqi faqat pul qaysi
+ * kanal orqali kelganida, va bu solishtirish (sverka) uchun kerak.
+ *
  * Kredit bilan realizatsiyaning farqi shunda: kreditda summa qotib qoladi,
  * realizatsiyada esa qarzni tovar bilan ham yopish mumkin.
  */
-export type PaymentType = 'cash' | 'credit' | 'consignment';
+export type PaymentType = 'cash' | 'transfer' | 'credit' | 'consignment';
+
+/** Pul kelgan kanal — sotuvda ham, qarz to'lovida ham ishlatiladi. */
+export type PaymentMethod = 'cash' | 'transfer';
 
 /** Pul darhol kelmaydigan turlar — qarz yaratiladi. */
 export function createsDebt(type: PaymentType): boolean {
   return type === 'credit' || type === 'consignment';
+}
+
+/** Pul darhol keladigan turlar — daromad shu zahoti yoziladi. */
+export function isImmediatePayment(type: PaymentType): boolean {
+  return type === 'cash' || type === 'transfer';
 }
 
 /**
@@ -143,6 +155,8 @@ export interface DebtPayment {
   id: string;
   debtId: string;
   amount: number;
+  /** Pul qaysi kanal orqali keldi — sverka uchun. */
+  method: PaymentMethod;
   date: string;
   createdAt: string;
 }
@@ -166,6 +180,8 @@ export interface Income {
    */
   category: string;
   source: IncomeSource;
+  /** Pul qaysi kanal orqali keldi — naqd yoki o'tkazma. */
+  method: PaymentMethod;
   /** invoiceId yoki debtPaymentId — manbaga qaytish uchun. */
   refId: string | null;
   createdAt: string;
@@ -337,6 +353,22 @@ export class ImranDB extends Dexie {
     this.version(2).stores({
       returns: 'id, invoiceId, debtId, date',
     });
+
+    // v3 — to'lov kanali (naqd / o'tkazma). Eski to'lovlar naqd deb
+    // belgilanadi: o'tkazma tanlovi bo'lmagan paytda ular naqd edi.
+    this.version(3)
+      .stores({
+        debtPayments: 'id, debtId, date, method',
+        incomes: 'id, date, source, refId, category, method',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('debtPayments').toCollection().modify((p: DebtPayment) => {
+          p.method = 'cash';
+        });
+        await tx.table('incomes').toCollection().modify((i: Income) => {
+          i.method = 'cash';
+        });
+      });
   }
 }
 

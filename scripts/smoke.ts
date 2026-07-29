@@ -455,8 +455,8 @@ const fixture = {
     }),
   ],
   incomes: [
-    { id: 'in1', description: 'Продажа', amount: 24000, date: '2026-07-05', category: 'Касса', source: 'sale' as const, refId: 'cash1', createdAt: '2026-07-05T11:30:00.000Z' },
-    { id: 'in2', description: 'Оплата долга', amount: 12000, date: '2026-08-10', category: 'Касса', source: 'debt_payment' as const, refId: 'pay1', createdAt: '2026-08-10T14:00:00.000Z' },
+    { id: 'in1', description: 'Продажа', amount: 24000, date: '2026-07-05', category: 'Касса', method: 'cash' as const, source: 'sale' as const, refId: 'cash1', createdAt: '2026-07-05T11:30:00.000Z' },
+    { id: 'in2', description: 'Оплата долга', amount: 12000, date: '2026-08-10', category: 'Касса', method: 'transfer' as const, source: 'debt_payment' as const, refId: 'pay1', createdAt: '2026-08-10T14:00:00.000Z' },
   ],
   expenses: [
     { id: 'e1', description: 'Аренда', amount: 5000, date: '2026-07-15', category: 'Жильё', createdAt: '2026-07-15T12:00:00.000Z' },
@@ -465,7 +465,7 @@ const fixture = {
     { id: 'd1', direction: 'owed' as const, person: 'Марина', invoiceId: 'cred1', note: '', originalAmount: 36000, remainingAmount: 24000, status: 'open' as const, archived: 0 as const, date: '2026-07-20', closedAt: null, createdAt: '2026-07-20T15:45:00.000Z' },
   ],
   payments: [
-    { id: 'pay1', debtId: 'd1', amount: 12000, date: '2026-08-10', createdAt: '2026-08-10T14:00:00.000Z' },
+    { id: 'pay1', debtId: 'd1', amount: 12000, method: 'transfer' as const, date: '2026-08-10', createdAt: '2026-08-10T14:00:00.000Z' },
   ],
 };
 
@@ -803,7 +803,7 @@ const realFixture = {
     }),
   ],
   incomes: [
-    { id: 'ri1', description: 'Продажа', amount: 24000, date: '2026-07-26', category: 'Касса', source: 'sale' as const, refId: 'cash9', createdAt: '2026-07-26T10:00:00.000Z' },
+    { id: 'ri1', description: 'Продажа', amount: 24000, date: '2026-07-26', category: 'Касса', method: 'cash' as const, source: 'sale' as const, refId: 'cash9', createdAt: '2026-07-26T10:00:00.000Z' },
   ],
   expenses: [],
   debts: [
@@ -833,6 +833,95 @@ const realPeriod = analytics.periodReport(realFixture, {
 eq('davr: sotuvlar soni realizatsiyasiz', realPeriod.salesCount, 1);
 eq('davr: realizatsiya alohida', realPeriod.consignmentGiven, 72000);
 eq('davr: sof foyda', realPeriod.netProfit, 8000);
+
+// ─────────────────────────────────────────────────────────────
+console.log('\n23. Перевод — pul darhol keladi, kanal ajratiladi');
+
+const transferProduct = await products.createProduct({
+  name: 'Окно за перевод', unit: 'шт', purchasePrice: 5000, salePrice: 9000, quantity: 10,
+});
+
+const beforeTransfer = await sumIncomes();
+const transferSale = await invoices.createSale({
+  customer: 'Клиент с картой',
+  items: [{
+    productId: transferProduct.id, name: transferProduct.name,
+    unit: 'шт', qty: 2, price: 9000, purchasePrice: 5000,
+  }],
+  paymentType: 'transfer',
+  date: '2026-07-27',
+});
+
+eq('nakladnoy turi', transferSale.invoice.paymentType, 'transfer');
+eq('o\'tkazmada daromad darhol yozildi', (await sumIncomes()) - beforeTransfer, 18000);
+eq('ombor kamaydi', (await products.getProduct(transferProduct.id))!.quantity, 8);
+eq('qarz yaratilmadi', await idb.debts.where('invoiceId').equals(transferSale.invoice.id).count(), 0);
+
+const transferIncome = (await idb.incomes.where('refId').equals(transferSale.invoice.id).toArray())[0];
+eq('daromad kanali o\'tkazma deb belgilandi', transferIncome.method, 'transfer');
+
+// O'tkazmada ham ism majburiy emas
+const noName = await invoices.createSale({
+  customer: '',
+  items: [{ productId: transferProduct.id, name: transferProduct.name, unit: 'шт', qty: 1, price: 9000, purchasePrice: 5000 }],
+  paymentType: 'transfer',
+});
+eq('ismsiz o\'tkazma o\'tdi', noName.invoice.customer, 'Покупатель');
+
+// ─────────────────────────────────────────────────────────────
+console.log('\n24. Qarz to\'lovi o\'tkazma bilan');
+
+const methodProduct = await products.createProduct({
+  name: 'Товар для канала', unit: 'шт', purchasePrice: 1000, salePrice: 3000, quantity: 5,
+});
+const methodSale = await invoices.createSale({
+  customer: 'Должник Пётр',
+  items: [{ productId: methodProduct.id, name: methodProduct.name, unit: 'шт', qty: 5, price: 3000, purchasePrice: 1000 }],
+  paymentType: 'credit',
+  date: '2026-07-27',
+});
+const methodDebt = (await idb.debts.where('invoiceId').equals(methodSale.invoice.id).toArray())[0];
+
+await debts.payDebt(methodDebt.id, 5000, '2026-07-28', 'transfer');
+await debts.payDebt(methodDebt.id, 3000, '2026-07-28', 'cash');
+
+const methodPayments = await debts.listPayments(methodDebt.id);
+eq('ikkita to\'lov', methodPayments.length, 2);
+check('kanallar saqlandi', methodPayments.some((p) => p.method === 'transfer') && methodPayments.some((p) => p.method === 'cash'));
+
+const linkedIncomes = await idb.incomes.where('refId').anyOf(methodPayments.map((p) => p.id)).toArray();
+eq('to\'lovlar daromad yaratdi', linkedIncomes.length, 2);
+check(
+  'daromad kanali to\'lov kanaliga mos',
+  linkedIncomes.some((i) => i.method === 'transfer') && linkedIncomes.some((i) => i.method === 'cash'),
+);
+
+// ─────────────────────────────────────────────────────────────
+console.log('\n25. Analitikada naqd/o\'tkazma kesimi');
+
+const channelFixture = {
+  invoices: [],
+  incomes: [
+    { id: 'c1', description: 'Наличными', amount: 30000, date: '2026-07-10', category: 'Касса', method: 'cash' as const, source: 'manual' as const, refId: null, createdAt: '2026-07-10T10:00:00.000Z' },
+    { id: 'c2', description: 'Переводом', amount: 70000, date: '2026-07-15', category: 'Касса', method: 'transfer' as const, source: 'manual' as const, refId: null, createdAt: '2026-07-15T10:00:00.000Z' },
+  ],
+  expenses: [],
+  debts: [],
+  payments: [],
+};
+
+const channelMetrics = analytics.monthlyMetrics(channelFixture);
+const channelJuly = channelMetrics[0];
+eq('jami tushum', channelJuly.revenue, 100000);
+eq('naqd qismi', channelJuly.revenueCash, 30000);
+eq('o\'tkazma qismi', channelJuly.revenueTransfer, 70000);
+eq('kesim yig\'indisi jamiga teng', channelJuly.revenueCash + channelJuly.revenueTransfer, channelJuly.revenue);
+
+const channelPeriod = analytics.periodReport(channelFixture, {
+  from: '2026-07-01T00:00:00.000Z', to: '2026-07-31T23:59:59.000Z', mode: 'date',
+});
+eq('davr: naqd', channelPeriod.revenueCash, 30000);
+eq('davr: o\'tkazma', channelPeriod.revenueTransfer, 70000);
 
 // ─────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`);

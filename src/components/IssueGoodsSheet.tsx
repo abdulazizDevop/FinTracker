@@ -1,6 +1,6 @@
 import { createPortal } from 'react-dom';
 import {
-  Banknote, ChevronRight, Handshake, HandCoins, X,
+  Banknote, ChevronRight, CreditCard, Handshake, HandCoins, X,
 } from 'lucide-react';
 
 import type { PaymentType } from '../db/schema';
@@ -26,6 +26,15 @@ const OPTIONS: Option[] = [
     effect: 'Сумма попадёт в доходы, товар спишется со склада',
     accent: 'text-green-500',
     ring: 'hover:border-green-500/40 active:bg-green-500/10',
+  },
+  {
+    type: 'transfer',
+    icon: CreditCard,
+    title: 'Перевод',
+    hint: 'Оплачено на карту или счёт',
+    effect: 'Как наличные, но в отчётах видно, что деньги пришли переводом',
+    accent: 'text-emerald-400',
+    ring: 'hover:border-emerald-400/40 active:bg-emerald-400/10',
   },
   {
     type: 'consignment',
@@ -92,7 +101,7 @@ export function IssueGoodsSheet({ open, total, hasCustomer, onClose, onPick }: P
 
         <div className="space-y-2">
           {OPTIONS.map((o) => {
-            const blocked = !hasCustomer && o.type !== 'cash';
+            const blocked = !hasCustomer && o.type !== 'cash' && o.type !== 'transfer';
             return (
               <button
                 key={o.type}
@@ -124,6 +133,7 @@ export function IssueGoodsSheet({ open, total, hasCustomer, onClose, onPick }: P
 /** Nakladnoyda va ro'yxatlarda ishlatiladigan yorliq. */
 export const PAYMENT_LABEL: Record<PaymentType, string> = {
   cash: 'Наличные',
+  transfer: 'Перевод',
   credit: 'В долг',
   consignment: 'Реализация',
 };
@@ -131,24 +141,28 @@ export const PAYMENT_LABEL: Record<PaymentType, string> = {
 /** Chekdagi shtamp matni. */
 export const PAYMENT_STAMP: Record<PaymentType, string> = {
   cash: 'ОПЛАЧЕНО',
+  transfer: 'ОПЛАЧЕНО ПЕРЕВОДОМ',
   credit: 'В ДОЛГ',
   consignment: 'РЕАЛИЗАЦИЯ',
 };
 
 export const PAYMENT_COLOR: Record<PaymentType, string> = {
   cash: 'text-green-500',
+  transfer: 'text-emerald-400',
   credit: 'text-amber-500',
   consignment: 'text-blue-400',
 };
 
 export const PAYMENT_BG: Record<PaymentType, string> = {
   cash: 'bg-green-500/15 text-green-500',
+  transfer: 'bg-emerald-400/15 text-emerald-400',
   credit: 'bg-amber-500/15 text-amber-500',
   consignment: 'bg-blue-400/15 text-blue-400',
 };
 
 export const PAYMENT_BORDER: Record<PaymentType, string> = {
   cash: 'border-green-500/60 text-green-500',
+  transfer: 'border-emerald-400/60 text-emerald-400',
   credit: 'border-amber-500/60 text-amber-500',
   consignment: 'border-blue-400/60 text-blue-400',
 };

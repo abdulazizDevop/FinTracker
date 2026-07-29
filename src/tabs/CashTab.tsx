@@ -126,12 +126,13 @@ export function CashTab() {
       clearAll();
       setIssueOpen(false);
 
-      const done = {
+      const done: Record<PaymentType, string> = {
         cash: `Чек ${fmtInvoiceNo(invoice.number)} · доход записан`,
+        transfer: `Чек ${fmtInvoiceNo(invoice.number)} · перевод записан`,
         credit: `${fmtInvoiceNo(invoice.number)} · записан в долг`,
         consignment: `${fmtInvoiceNo(invoice.number)} · передан на реализацию`,
-      }[paymentType];
-      showToast(done);
+      };
+      showToast(done[paymentType]);
       await notify('sale', '🧾 Продажа', `${fmtInvoiceNo(invoice.number)} — ${formatCurrency(invoice.total)}`);
       await notify('invoice', '📄 Накладная', `${fmtInvoiceNo(invoice.number)} создана`);
       for (const g of completedGoals) await notify('goal', `🎯 ${g.name}`, 'Цель достигнута!');

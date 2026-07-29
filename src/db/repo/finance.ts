@@ -13,6 +13,7 @@ import {
   type Goal,
   type Income,
   type IncomeSource,
+  type PaymentMethod,
 } from '../schema';
 import { applyAutoFunding } from './goals';
 
@@ -24,6 +25,8 @@ export interface IncomeInput {
   /** Bo'sh bo'lsa bugungi sana (TZ: sana ixtiyoriy). */
   date?: string;
   category?: string;
+  /** Pul kanali — naqd yoki o'tkazma. Ko'rsatilmasa naqd. */
+  method?: PaymentMethod;
 }
 
 export interface AddIncomeResult {
@@ -49,6 +52,7 @@ export async function addSystemIncome(params: {
   date?: string;
   source: Exclude<IncomeSource, 'manual'>;
   refId: string;
+  method?: PaymentMethod;
 }): Promise<AddIncomeResult> {
   return addIncomeInternal({ ...params, category: CASH_CATEGORY });
 }
@@ -58,6 +62,7 @@ async function addIncomeInternal(params: {
   amount: number;
   date?: string;
   category?: string;
+  method?: PaymentMethod;
   source: IncomeSource;
   refId: string | null;
 }): Promise<AddIncomeResult> {
@@ -69,6 +74,7 @@ async function addIncomeInternal(params: {
     amount: params.amount,
     date: params.date || today(),
     category: params.category?.trim() || 'Общий',
+    method: params.method ?? 'cash',
     source: params.source,
     refId: params.refId,
     createdAt: nowIso(),

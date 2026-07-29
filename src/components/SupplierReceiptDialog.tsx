@@ -4,7 +4,7 @@ import {
   Check, Minus, PackagePlus, Plus, Truck, TriangleAlert, X,
 } from 'lucide-react';
 
-import type { InvoiceItem, Product } from '../db/schema';
+import type { InvoiceItem, PaymentType, Product } from '../db/schema';
 import * as invoicesRepo from '../db/repo/invoices';
 import { NumberField } from './NumberField';
 import { ProductPicker } from './ProductPicker';
@@ -17,8 +17,6 @@ interface Props {
   open: boolean;
   onClose: () => void;
 }
-
-type PaymentType = 'cash' | 'credit';
 
 /**
  * Yetkazib beruvchidan kirim (TZ §4 «Я должен»).
@@ -88,7 +86,7 @@ export function SupplierReceiptDialog({ open, onClose }: Props) {
       showToast(
         paymentType === 'credit'
           ? `Приход записан · долг ${formatCurrency(invoice.total)}`
-          : 'Приход записан · склад пополнен',
+          : `Приход записан · оплачено ${paymentType === 'transfer' ? 'переводом' : 'наличными'}`,
       );
       await notify('invoice', '📦 Приход товара', `${supplier} — ${formatCurrency(invoice.total)}`);
       reset();
@@ -205,7 +203,7 @@ export function SupplierReceiptDialog({ open, onClose }: Props) {
             <div className="glass-segmented rounded-xl p-1 flex mt-3">
               <button
                 onClick={() => setPaymentType('credit')}
-                className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`flex-1 py-2.5 rounded-xl text-[11px] font-semibold transition-all ${
                   paymentType === 'credit' ? 'bg-red-500 text-white shadow-lg shadow-red-500/20' : 'opacity-40'
                 }`}
               >
@@ -213,11 +211,19 @@ export function SupplierReceiptDialog({ open, onClose }: Props) {
               </button>
               <button
                 onClick={() => setPaymentType('cash')}
-                className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`flex-1 py-2.5 rounded-xl text-[11px] font-semibold transition-all ${
                   paymentType === 'cash' ? 'bg-green-500 text-white shadow-lg shadow-green-500/20' : 'opacity-40'
                 }`}
               >
-                Оплачено
+                Наличными
+              </button>
+              <button
+                onClick={() => setPaymentType('transfer')}
+                className={`flex-1 py-2.5 rounded-xl text-[11px] font-semibold transition-all ${
+                  paymentType === 'transfer' ? 'bg-emerald-500 text-white shadow-lg shadow-emerald-500/20' : 'opacity-40'
+                }`}
+              >
+                Переводом
               </button>
             </div>
 

@@ -208,6 +208,8 @@ export async function runMigration(): Promise<MigrationReport> {
         amount: t.amount,
         date: t.date,
         category: t.category || 'Общий',
+        // Eski ilovada o'tkazma tanlovi yo'q edi — hammasi naqd deb belgilanadi.
+        method: 'cash' as const,
         source: linked ? 'sale' : 'manual',
         refId: linked ? linked.id : null,
         createdAt: t.createdAt || nowIso(),

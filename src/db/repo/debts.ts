@@ -17,6 +17,7 @@ import {
   type DebtPayment,
   type Goal,
   type Invoice,
+  type PaymentMethod,
 } from '../schema';
 import { addSystemIncome, deleteIncomeByRef } from './finance';
 
@@ -122,6 +123,7 @@ export async function payDebt(
   debtId: string,
   amount: number,
   date: string = today(),
+  method: PaymentMethod = 'cash',
 ): Promise<PayResult> {
   if (!(amount > 0)) throw new Error('Сумма оплаты должна быть больше нуля');
 
@@ -137,6 +139,7 @@ export async function payDebt(
     id: newId(),
     debtId,
     amount: applied,
+    method,
     date,
     createdAt: nowIso(),
   };
@@ -158,6 +161,7 @@ export async function payDebt(
       date,
       source: 'debt_payment',
       refId: payment.id,
+      method,
     });
     completedGoals = res.completedGoals;
   }
@@ -166,10 +170,14 @@ export async function payDebt(
 }
 
 /** Qolgan summani bir yo'la to'lash. */
-export async function payDebtInFull(debtId: string, date: string = today()): Promise<PayResult> {
+export async function payDebtInFull(
+  debtId: string,
+  date: string = today(),
+  method: PaymentMethod = 'cash',
+): Promise<PayResult> {
   const debt = await idb.debts.get(debtId);
   if (!debt) throw new Error('Долг не найден');
-  return payDebt(debtId, debt.remainingAmount, date);
+  return payDebt(debtId, debt.remainingAmount, date, method);
 }
 
 /** To'lovni bekor qilish — qarz qoldig'i tiklanadi, daromad olib tashlanadi. */

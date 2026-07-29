@@ -5,7 +5,9 @@ import {
   Plus, Trash2, TrendingDown, TrendingUp, Truck, Undo2, X,
 } from 'lucide-react';
 
-import { idb, type Debt, type DebtDirection } from '../db/schema';
+import {
+  idb, type Debt, type DebtDirection, type PaymentMethod,
+} from '../db/schema';
 import * as debtsRepo from '../db/repo/debts';
 import { SectionExport } from '../components/SectionExport';
 import { ReturnGoodsDialog } from '../components/ReturnGoodsDialog';
@@ -27,6 +29,7 @@ export function DebtsTab() {
 
   const [payingId, setPayingId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState('');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('cash');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [returnDebt, setReturnDebt] = useState<Debt | null>(null);
 
@@ -90,8 +93,8 @@ export function DebtsTab() {
     }
     try {
       const applied = Math.min(value, debt.remainingAmount);
-      const res = await debtsRepo.payDebt(debt.id, value);
-      setPayingId(null); setPayAmount('');
+      const res = await debtsRepo.payDebt(debt.id, value, undefined, payMethod);
+      setPayingId(null); setPayAmount(''); setPayMethod('cash');
       showToast(res.closed ? 'Долг закрыт!' : 'Платёж сохранён');
       await notify(
         'debtPaid',
@@ -106,7 +109,7 @@ export function DebtsTab() {
 
   const handleFull = async (debt: Debt) => {
     try {
-      const res = await debtsRepo.payDebtInFull(debt.id);
+      const res = await debtsRepo.payDebtInFull(debt.id, undefined, 'cash');
       showToast('Долг закрыт');
       await notify('debtPaid', '✅ Долг закрыт', `${debt.person} — ${formatCurrency(debt.remainingAmount)}`);
       for (const g of res.completedGoals) await notify('goal', `🎯 ${g.name}`, 'Цель достигнута!');
@@ -172,6 +175,7 @@ export function DebtsTab() {
           'Контрагент': byId.get(p.debtId)?.person ?? '—',
           'Направление': byId.get(p.debtId)?.direction === 'owe' ? 'Я должен' : 'Мне должны',
           'Сумма': p.amount,
+          'Способ': p.method === 'transfer' ? 'Перевод' : 'Наличные',
           'Дата': formatDate(p.date),
         })),
       },
@@ -390,27 +394,48 @@ export function DebtsTab() {
                 {!isClosed && (
                   <div className="flex gap-2 mt-3">
                     {payingId === d.id ? (
-                      <>
-                        <input
-                          type="text" inputMode="decimal" placeholder="Сумма платежа"
-                          value={payAmount} autoFocus
-                          onChange={(e) => setPayAmount(e.target.value.replace(/[^\d.,]/g, ''))}
-                          onKeyDown={(e) => e.key === 'Enter' && handlePartial(d)}
-                          className="flex-1 min-w-0 glass-input rounded-xl py-2 px-3 text-xs outline-none focus:ring-2 focus:ring-purple-500/40 placeholder:opacity-40"
-                        />
-                        <button
-                          onClick={() => handlePartial(d)}
-                          className="px-3 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-violet-500 text-white text-xs font-semibold active:scale-95 transition-all"
-                        >
-                          OK
-                        </button>
-                        <button
-                          onClick={() => { setPayingId(null); setPayAmount(''); }}
-                          className="glass-pill w-8 h-8 flex items-center justify-center shrink-0"
-                        >
-                          <X className="w-3.5 h-3.5 opacity-50" />
-                        </button>
-                      </>
+                      <div className="w-full space-y-2 animate-fade-in-scale">
+                        <div className="flex gap-2">
+                          <input
+                            type="text" inputMode="decimal" placeholder="Сумма платежа"
+                            value={payAmount} autoFocus
+                            onChange={(e) => setPayAmount(e.target.value.replace(/[^\d.,]/g, ''))}
+                            onKeyDown={(e) => e.key === 'Enter' && handlePartial(d)}
+                            className="flex-1 min-w-0 glass-input rounded-xl py-2 px-3 text-xs outline-none focus:ring-2 focus:ring-purple-500/40 placeholder:opacity-40"
+                          />
+                          <button
+                            onClick={() => handlePartial(d)}
+                            className="px-3 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-violet-500 text-white text-xs font-semibold active:scale-95 transition-all"
+                          >
+                            OK
+                          </button>
+                          <button
+                            onClick={() => { setPayingId(null); setPayAmount(''); setPayMethod('cash'); }}
+                            className="glass-pill w-8 h-8 flex items-center justify-center shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5 opacity-50" />
+                          </button>
+                        </div>
+                        {/* Pul qaysi kanal orqali keldi — sverka uchun */}
+                        <div className="glass-segmented rounded-xl p-1 flex">
+                          <button
+                            onClick={() => setPayMethod('cash')}
+                            className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                              payMethod === 'cash' ? 'bg-green-500 text-white' : 'opacity-40'
+                            }`}
+                          >
+                            Наличными
+                          </button>
+                          <button
+                            onClick={() => setPayMethod('transfer')}
+                            className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
+                              payMethod === 'transfer' ? 'bg-emerald-500 text-white' : 'opacity-40'
+                            }`}
+                          >
+                            Переводом
+                          </button>
+                        </div>
+                      </div>
                     ) : (
                       <>
                         <button
@@ -465,7 +490,10 @@ export function DebtsTab() {
                           >
                             <div className="min-w-0">
                               <div className="text-xs font-semibold">{formatCurrency(p.amount)}</div>
-                              <div className="text-[10px] opacity-40">{formatDate(p.date)}</div>
+                              <div className="text-[10px] opacity-40">
+                                {formatDate(p.date)}
+                                {p.method === 'transfer' ? ' · переводом' : ' · наличными'}
+                              </div>
                             </div>
                             <button
                               onClick={() => handleRevert(p.id, p.amount)}

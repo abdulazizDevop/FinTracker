@@ -31,6 +31,10 @@ export interface MonthMetrics {
   revenue: number;
   /** Sotilgan tovarlar tannarxi. */
   cogs: number;
+  /** Tushumning naqd kelgan qismi. */
+  revenueCash: number;
+  /** Tushumning o'tkazma bilan kelgan qismi. */
+  revenueTransfer: number;
   /** Xarajatlar (tovar sotib olish kirmaydi). */
   expenses: number;
   /** Tovarga sarflangan pul — ma'lumot uchun, foydadan ayirilmaydi. */
@@ -49,7 +53,8 @@ export interface MonthMetrics {
 
 export function emptyMonth(month: string): MonthMetrics {
   return {
-    month, sales: 0, revenue: 0, cogs: 0, expenses: 0, purchases: 0,
+    month, sales: 0, revenue: 0, revenueCash: 0, revenueTransfer: 0,
+    cogs: 0, expenses: 0, purchases: 0,
     grossProfit: 0, netProfit: 0, creditGiven: 0, consignmentGiven: 0,
     goodsReturned: 0,
   };
@@ -113,7 +118,11 @@ export function monthlyMetrics(input: AnalyticsInput): MonthMetrics[] {
   }
 
   for (const inc of input.incomes) {
-    touch(monthOf(inc.date)).revenue += inc.amount;
+    const m = touch(monthOf(inc.date));
+    m.revenue += inc.amount;
+    // Eski yozuvlarda `method` bo'lmasligi mumkin — naqd deb hisoblaymiz.
+    if (inc.method === 'transfer') m.revenueTransfer += inc.amount;
+    else m.revenueCash += inc.amount;
   }
 
   for (const exp of input.expenses) {
@@ -184,6 +193,8 @@ export function summarize(months: MonthMetrics[]): Summary {
   const totals = months.reduce((acc, m) => ({
     sales: acc.sales + m.sales,
     revenue: acc.revenue + m.revenue,
+    revenueCash: acc.revenueCash + m.revenueCash,
+    revenueTransfer: acc.revenueTransfer + m.revenueTransfer,
     cogs: acc.cogs + m.cogs,
     expenses: acc.expenses + m.expenses,
     purchases: acc.purchases + m.purchases,
@@ -394,6 +405,8 @@ export interface PeriodReport {
   salesCount: number;
   sales: number;
   revenue: number;
+  revenueCash: number;
+  revenueTransfer: number;
   cogs: number;
   expenses: number;
   purchases: number;
@@ -422,7 +435,8 @@ function inPeriod(
 
 export function periodReport(input: AnalyticsInput, filter: PeriodFilter): PeriodReport {
   const r: PeriodReport = {
-    salesCount: 0, sales: 0, revenue: 0, cogs: 0, expenses: 0,
+    salesCount: 0, sales: 0, revenue: 0, revenueCash: 0, revenueTransfer: 0,
+    cogs: 0, expenses: 0,
     purchases: 0, grossProfit: 0, netProfit: 0, debtGiven: 0, debtCollected: 0,
     consignmentGiven: 0, goodsReturned: 0,
   };
@@ -455,7 +469,10 @@ export function periodReport(input: AnalyticsInput, filter: PeriodFilter): Perio
   }
 
   for (const inc of input.incomes) {
-    if (inPeriod(filter, inc.date, inc.createdAt)) r.revenue += inc.amount;
+    if (!inPeriod(filter, inc.date, inc.createdAt)) continue;
+    r.revenue += inc.amount;
+    if (inc.method === 'transfer') r.revenueTransfer += inc.amount;
+    else r.revenueCash += inc.amount;
   }
 
   for (const exp of input.expenses) {
