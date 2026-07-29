@@ -156,15 +156,16 @@ export function SettingsTab({ toggleTheme, isDark, onLogout }: Props) {
       await idb.transaction(
         'rw',
         [
-          idb.products, idb.invoices, idb.debts, idb.debtPayments, idb.incomes,
-          idb.expenses, idb.budgets, idb.tasks, idb.goals, idb.goalContributions,
+          idb.products, idb.invoices, idb.returns, idb.debts, idb.debtPayments,
+          idb.incomes, idb.expenses, idb.budgets, idb.tasks, idb.goals,
+          idb.goalContributions,
         ],
         async () => {
           await Promise.all([
-            idb.products.clear(), idb.invoices.clear(), idb.debts.clear(),
-            idb.debtPayments.clear(), idb.incomes.clear(), idb.expenses.clear(),
-            idb.budgets.clear(), idb.tasks.clear(), idb.goals.clear(),
-            idb.goalContributions.clear(),
+            idb.products.clear(), idb.invoices.clear(), idb.returns.clear(),
+            idb.debts.clear(), idb.debtPayments.clear(), idb.incomes.clear(),
+            idb.expenses.clear(), idb.budgets.clear(), idb.tasks.clear(),
+            idb.goals.clear(), idb.goalContributions.clear(),
           ]);
         },
       );

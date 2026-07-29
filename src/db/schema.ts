@@ -60,8 +60,21 @@ export interface InvoiceItem {
   purchasePrice: number;
 }
 
-/** 'cash' — pul darhol keldi; 'credit' — qarzga berildi, daromad to'lovda yoziladi. */
-export type PaymentType = 'cash' | 'credit';
+/**
+ * 'cash'        — pul darhol keldi;
+ * 'credit'      — qarzga berildi: sotuv yakuniy, tovar qaytmaydi;
+ * 'consignment' — realizatsiyaga berildi: sotuv hali yakuniy emas,
+ *                 sotilmagan tovar qaytib kelishi mumkin.
+ *
+ * Kredit bilan realizatsiyaning farqi shunda: kreditda summa qotib qoladi,
+ * realizatsiyada esa qarzni tovar bilan ham yopish mumkin.
+ */
+export type PaymentType = 'cash' | 'credit' | 'consignment';
+
+/** Pul darhol kelmaydigan turlar — qarz yaratiladi. */
+export function createsDebt(type: PaymentType): boolean {
+  return type === 'credit' || type === 'consignment';
+}
 
 /**
  * 'sale' — mijozga sotuv (ombor kamayadi);
@@ -79,6 +92,24 @@ export interface Invoice {
   total: number;
   paymentType: PaymentType;
   /** YYYY-MM-DD */
+  date: string;
+  createdAt: string;
+}
+
+// ===== TOVAR QAYTARISH (realizatsiya) =====
+/**
+ * Realizatsiyaga berilgan tovarning sotilmay qaytgan qismi.
+ *
+ * Effekti: ombor to'ladi va qarz shu summaga kamayadi. Ya'ni qarz pul bilan
+ * ham, tovar bilan ham yopilishi mumkin — realizatsiyani kreditdan ajratib
+ * turadigan asosiy narsa shu.
+ */
+export interface GoodsReturn {
+  id: string;
+  invoiceId: string;
+  debtId: string;
+  items: InvoiceItem[];
+  total: number;
   date: string;
   createdAt: string;
 }
@@ -271,6 +302,7 @@ export function today(): string {
 export class ImranDB extends Dexie {
   products!: Table<Product, string>;
   invoices!: Table<Invoice, string>;
+  returns!: Table<GoodsReturn, string>;
   debts!: Table<Debt, string>;
   debtPayments!: Table<DebtPayment, string>;
   incomes!: Table<Income, string>;
@@ -298,6 +330,12 @@ export class ImranDB extends Dexie {
       goals: 'id, status, archived, [status+archived]',
       goalContributions: 'id, goalId, date',
       settings: 'id',
+    });
+
+    // v2 — realizatsiya: sotilmay qaytgan tovar jadvali.
+    // Mavjud bazalarda yangi jadval qo'shiladi, qolgani tegilmaydi.
+    this.version(2).stores({
+      returns: 'id, invoiceId, debtId, date',
     });
   }
 }

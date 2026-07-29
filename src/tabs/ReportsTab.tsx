@@ -34,10 +34,11 @@ export function ReportsTab() {
   const debts = useLiveQuery(() => idb.debts.toArray(), [], []);
   const payments = useLiveQuery(() => idb.debtPayments.toArray(), [], []);
   const products = useLiveQuery(() => idb.products.toArray(), [], []);
+  const returns = useLiveQuery(() => idb.returns.toArray(), [], []);
 
   const data = useMemo(
-    () => ({ invoices, incomes, expenses, debts, payments }),
-    [invoices, incomes, expenses, debts, payments],
+    () => ({ invoices, incomes, expenses, debts, payments, returns }),
+    [invoices, incomes, expenses, debts, payments, returns],
   );
 
   const months = useMemo(() => monthlyMetrics(data), [data]);
@@ -110,6 +111,8 @@ function AnalyticsView({
       'Чистая прибыль': Math.round(m.netProfit),
       'Закупки товара': Math.round(m.purchases),
       'Продано в долг': Math.round(m.creditGiven),
+      'На реализации': Math.round(m.consignmentGiven),
+      'Вернули товара': Math.round(m.goodsReturned),
     })),
   }];
 
@@ -155,7 +158,8 @@ function AnalyticsView({
           <Line label="Расходы" value={-current.expenses} tone="minus" />
         </div>
 
-        {(current.purchases > 0 || current.creditGiven > 0) && (
+        {(current.purchases > 0 || current.creditGiven > 0
+          || current.consignmentGiven !== 0 || current.goodsReturned > 0) && (
           <div className="mt-3 pt-3 border-t border-white/10 space-y-1.5">
             <div className="text-[10px] opacity-30 uppercase tracking-wider mb-1.5">
               Справочно · в прибыль не входит
@@ -170,6 +174,18 @@ function AnalyticsView({
               <div className="flex justify-between text-[11px] gap-2">
                 <span className="opacity-50">Продано в долг</span>
                 <span className="font-semibold text-amber-500">{formatCurrency(current.creditGiven)}</span>
+              </div>
+            )}
+            {current.consignmentGiven !== 0 && (
+              <div className="flex justify-between text-[11px] gap-2">
+                <span className="opacity-50">На реализации</span>
+                <span className="font-semibold text-blue-400">{formatCurrency(current.consignmentGiven)}</span>
+              </div>
+            )}
+            {current.goodsReturned > 0 && (
+              <div className="flex justify-between text-[11px] gap-2">
+                <span className="opacity-50">Вернули товара</span>
+                <span className="font-semibold opacity-70">{formatCurrency(current.goodsReturned)}</span>
               </div>
             )}
           </div>
@@ -289,6 +305,8 @@ function AnalyticsView({
                     <Detail label="Расходы" value={m.expenses} />
                     {m.purchases > 0 && <Detail label="Закупки" value={m.purchases} muted />}
                     {m.creditGiven > 0 && <Detail label="Продано в долг" value={m.creditGiven} muted />}
+                    {m.consignmentGiven !== 0 && <Detail label="На реализации" value={m.consignmentGiven} muted />}
+                    {m.goodsReturned > 0 && <Detail label="Вернули товара" value={m.goodsReturned} muted />}
                   </div>
                 )}
               </div>
@@ -396,6 +414,8 @@ function PeriodView({ data }: { data: Parameters<typeof periodReport>[0] }) {
           { 'Показатель': 'Закупки товара', 'Значение': Math.round(report.purchases) },
           { 'Показатель': 'Продано в долг', 'Значение': Math.round(report.debtGiven) },
           { 'Показатель': 'Собрано долгов', 'Значение': Math.round(report.debtCollected) },
+          { 'Показатель': 'Передано на реализацию', 'Значение': Math.round(report.consignmentGiven) },
+          { 'Показатель': 'Вернули товара', 'Значение': Math.round(report.goodsReturned) },
         ],
       }]);
       showToast('Отчёт сохранён');
@@ -494,6 +514,8 @@ function PeriodView({ data }: { data: Parameters<typeof periodReport>[0] }) {
           <Stat label="Валовая прибыль" value={report.grossProfit} />
           <Stat label="Продано в долг" value={report.debtGiven} />
           <Stat label="Собрано долгов" value={report.debtCollected} />
+          <Stat label="На реализацию" value={report.consignmentGiven} />
+          <Stat label="Вернули товара" value={report.goodsReturned} />
         </div>
       </div>
 

@@ -2,16 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Check, ClipboardList, Copy, FileDown, Image as ImageIcon, Minus, Plus,
+  ClipboardList, Copy, FileDown, Image as ImageIcon, Minus, PackageCheck, Plus,
   Send, Share2, Store, Trash2, TriangleAlert, User, X,
 } from 'lucide-react';
 
-import { idb, type Invoice, type InvoiceItem, type Product } from '../db/schema';
+import {
+  idb, type Invoice, type InvoiceItem, type PaymentType, type Product,
+} from '../db/schema';
 import * as invoicesRepo from '../db/repo/invoices';
 import { SENDER, fmtInvoiceNo } from '../config';
 import { ProductPicker } from '../components/ProductPicker';
 import { QuickProductDialog } from '../components/QuickProductDialog';
 import { InvoiceActionsSheet } from '../components/InvoiceActionsSheet';
+import {
+  IssueGoodsSheet, PAYMENT_BG, PAYMENT_BORDER, PAYMENT_COLOR, PAYMENT_LABEL,
+  PAYMENT_STAMP,
+} from '../components/IssueGoodsSheet';
 import { NumberField } from '../components/NumberField';
 import { SectionExport } from '../components/SectionExport';
 import { showError, showToast } from '../components/Toast';
@@ -22,8 +28,6 @@ import {
   generatePdf, invoiceText, toReceiptData, whatsappLink, type ReceiptData,
 } from '../lib/receipt';
 
-type PaymentType = 'cash' | 'credit';
-
 /** Savat qatori — nakladnoy pozitsiyasi + ombordagi qoldiq (chegara uchun). */
 interface CartLine extends InvoiceItem {
   stock: number;
@@ -32,7 +36,7 @@ interface CartLine extends InvoiceItem {
 export function CashTab() {
   const [items, setItems] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState('');
-  const [paymentType, setPaymentType] = useState<PaymentType>('cash');
+  const [issueOpen, setIssueOpen] = useState(false);
 
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickName, setQuickName] = useState('');
@@ -107,9 +111,9 @@ export function CashTab() {
     });
   };
 
-  const clearAll = () => { setItems([]); setCustomer(''); setPaymentType('cash'); };
+  const clearAll = () => { setItems([]); setCustomer(''); };
 
-  const finalizeSale = async (): Promise<Invoice | null> => {
+  const finalizeSale = async (paymentType: PaymentType): Promise<Invoice | null> => {
     if (items.length === 0) return null;
     try {
       const { invoice, completedGoals } = await invoicesRepo.createSale({
@@ -120,12 +124,14 @@ export function CashTab() {
       });
 
       clearAll();
+      setIssueOpen(false);
 
-      showToast(
-        paymentType === 'credit'
-          ? `Чек ${fmtInvoiceNo(invoice.number)} · записан в долг`
-          : `Чек ${fmtInvoiceNo(invoice.number)} · доход записан`,
-      );
+      const done = {
+        cash: `Чек ${fmtInvoiceNo(invoice.number)} · доход записан`,
+        credit: `${fmtInvoiceNo(invoice.number)} · записан в долг`,
+        consignment: `${fmtInvoiceNo(invoice.number)} · передан на реализацию`,
+      }[paymentType];
+      showToast(done);
       await notify('sale', '🧾 Продажа', `${fmtInvoiceNo(invoice.number)} — ${formatCurrency(invoice.total)}`);
       await notify('invoice', '📄 Накладная', `${fmtInvoiceNo(invoice.number)} создана`);
       for (const g of completedGoals) await notify('goal', `🎯 ${g.name}`, 'Цель достигнута!');
@@ -139,12 +145,13 @@ export function CashTab() {
 
   // ===== PDF / ULASHISH =====
 
-  const resolveData = async (inv?: Invoice): Promise<ReceiptData | null> => {
+  /**
+   * PDF va ulashish faqat rasmiylashtirilgan nakladnoy bo'yicha ishlaydi.
+   * Ilgari savat jimgina yakunlanardi — endi «Выдать товар» yagona va aniq
+   * harakat, chunki uning turi (naqd / realizatsiya / qarz) muhim.
+   */
+  const resolveData = (inv?: Invoice): ReceiptData | null => {
     if (inv) return toReceiptData(inv);
-    if (items.length > 0) {
-      const created = await finalizeSale();
-      return created ? toReceiptData(created) : null;
-    }
     return sorted[0] ? toReceiptData(sorted[0]) : null;
   };
 
@@ -152,8 +159,8 @@ export function CashTab() {
     if (generating) return;
     setGenerating(true);
     try {
-      const data = await resolveData(inv);
-      if (!data) { showToast('Сначала добавьте товар', 'error'); return; }
+      const data = resolveData(inv);
+      if (!data) { showToast('Сначала выдайте товар', 'error'); return; }
 
       const pdf = await generatePdf(data);
       setReceiptImg(pdf.imageUrl);
@@ -178,8 +185,8 @@ export function CashTab() {
     if (generating) return;
     setGenerating(true);
     try {
-      const data = await resolveData(inv);
-      if (!data) { showToast('Сначала добавьте товар', 'error'); return; }
+      const data = resolveData(inv);
+      if (!data) { showToast('Сначала выдайте товар', 'error'); return; }
 
       const pdf = await generatePdf(data);
       setReceiptImg(pdf.imageUrl);
@@ -247,14 +254,12 @@ export function CashTab() {
         'Номер': i.number,
         'Покупатель': i.customer,
         'Позиций': i.items.length,
-        'Оплата': i.paymentType === 'credit' ? 'В долг' : 'Наличные',
+        'Операция': PAYMENT_LABEL[i.paymentType],
         'Сумма': i.total,
         'Дата': formatDate(i.date),
       })),
     }];
   };
-
-  const creditWithoutName = paymentType === 'credit' && customer.trim().length === 0;
 
   return (
     <div className="pb-4 space-y-4">
@@ -345,7 +350,7 @@ export function CashTab() {
         </div>
       )}
 
-      {/* Xaridor va to'lov turi */}
+      {/* Xaridor */}
       {items.length > 0 && (
         <div className="glass-card rounded-[20px] p-4 space-y-3">
           <div className="flex items-center gap-2 text-xs font-semibold opacity-60">
@@ -353,55 +358,27 @@ export function CashTab() {
           </div>
           <input
             type="text" value={customer} onChange={(e) => setCustomer(e.target.value)}
-            placeholder={paymentType === 'credit' ? 'Имя покупателя (обязательно)' : 'Имя покупателя (необязательно)'}
-            className={`w-full glass-input rounded-2xl py-3 px-4 text-sm outline-none focus:ring-2 placeholder:opacity-40 ${
-              creditWithoutName ? 'focus:ring-amber-500/40 ring-1 ring-amber-500/30' : 'focus:ring-purple-500/40'
-            }`}
+            placeholder="Имя покупателя"
+            className="w-full glass-input rounded-2xl py-3 px-4 text-sm outline-none focus:ring-2 focus:ring-purple-500/40 placeholder:opacity-40"
           />
-
-          <div className="glass-segmented rounded-xl p-1 flex">
-            <button
-              onClick={() => setPaymentType('cash')}
-              className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                paymentType === 'cash' ? 'bg-green-500 text-white shadow-lg shadow-green-500/20' : 'opacity-40'
-              }`}
-            >
-              Наличные
-            </button>
-            <button
-              onClick={() => setPaymentType('credit')}
-              className={`flex-1 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                paymentType === 'credit' ? 'bg-amber-500 text-white shadow-lg shadow-amber-500/20' : 'opacity-40'
-              }`}
-            >
-              В долг
-            </button>
+          <div className="flex items-start gap-2 text-[10px] opacity-40 leading-relaxed">
+            <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>
+              Для реализации и долга имя обязательно — на него записывается
+              задолженность.
+            </span>
           </div>
-
-          {paymentType === 'credit' && (
-            <div className="flex items-start gap-2 text-[10px] opacity-50 leading-relaxed">
-              <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-500" />
-              <span>
-                Доход будет записан не сейчас, а когда покупатель оплатит.
-                Долг появится в разделе «Мне должны».
-              </span>
-            </div>
-          )}
         </div>
       )}
 
+      {/* Klient talabi: tur nakladnoy tayyor bo'lgach tanlanadi */}
       {items.length > 0 && (
         <button
-          onClick={finalizeSale}
-          disabled={creditWithoutName}
-          className={`action-btn-3d w-full !py-4 !text-base disabled:opacity-40 ${
-            paymentType === 'credit' ? 'action-btn-expense' : 'action-btn-income'
-          }`}
+          onClick={() => setIssueOpen(true)}
+          className="action-btn-3d action-btn-income w-full !py-4 !text-base"
         >
-          <Check className="w-5 h-5" />
-          <span>
-            {paymentType === 'credit' ? 'Записать в долг' : 'Пробить чек'} · {formatCurrency(total)}
-          </span>
+          <PackageCheck className="w-5 h-5" />
+          <span>Выдать товар · {formatCurrency(total)}</span>
         </button>
       )}
 
@@ -461,6 +438,15 @@ export function CashTab() {
         )}
       </div>
 
+      {/* ===== TUR TANLASH (klient talabi) ===== */}
+      <IssueGoodsSheet
+        open={issueOpen}
+        total={total}
+        hasCustomer={customer.trim().length > 0}
+        onClose={() => setIssueOpen(false)}
+        onPick={(type) => void finalizeSale(type)}
+      />
+
       {/* ===== TEZ MAHSULOT ===== */}
       <QuickProductDialog
         open={quickOpen}
@@ -513,12 +499,8 @@ export function CashTab() {
                 <p className="text-[11px] sm:text-xs opacity-50 mt-1">
                   от {formatDateLong(viewInvoice.date)}
                 </p>
-                <div className={`absolute right-0 top-10 sm:top-8 rotate-12 border-2 rounded-md px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[10px] font-black tracking-widest opacity-80 ${
-                  viewInvoice.paymentType === 'credit'
-                    ? 'border-amber-500/60 text-amber-500'
-                    : 'border-green-500/60 text-green-500'
-                }`}>
-                  {viewInvoice.paymentType === 'credit' ? 'В ДОЛГ' : 'ОПЛАЧЕНО'}
+                <div className={`absolute right-0 top-10 sm:top-8 rotate-12 border-2 rounded-md px-1.5 sm:px-2 py-0.5 text-[8px] sm:text-[10px] font-black tracking-widest opacity-80 ${PAYMENT_BORDER[viewInvoice.paymentType]}`}>
+                  {PAYMENT_STAMP[viewInvoice.paymentType]}
                 </div>
               </div>
 
@@ -665,11 +647,7 @@ function InvoiceCard({
       className="glass-inner rounded-[16px] p-3 w-full flex items-center justify-between gap-2 text-left hover:scale-[1.02] active:scale-[0.99] transition-all duration-300 select-none group"
     >
       <div className="min-w-0 flex items-center gap-2">
-        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-all ${
-          invoice.paymentType === 'credit'
-            ? 'bg-amber-500/15 text-amber-500'
-            : 'bg-green-500/15 text-green-500'
-        }`}>
+        <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-110 transition-all ${PAYMENT_BG[invoice.paymentType]}`}>
           <ReceiptIcon small />
         </div>
         <div className="min-w-0">
@@ -678,13 +656,11 @@ function InvoiceCard({
           </div>
           <div className="text-[10px] opacity-40">
             {formatDate(invoice.date)} · {invoice.items.length} поз.
-            {invoice.paymentType === 'credit' && ' · в долг'}
+            {invoice.paymentType !== 'cash' && ` · ${PAYMENT_LABEL[invoice.paymentType].toLowerCase()}`}
           </div>
         </div>
       </div>
-      <span className={`text-sm font-bold shrink-0 ${
-        invoice.paymentType === 'credit' ? 'text-amber-500' : 'text-green-500'
-      }`}>
+      <span className={`text-sm font-bold shrink-0 ${PAYMENT_COLOR[invoice.paymentType]}`}>
         {formatCurrency(invoice.total)}
       </span>
     </button>

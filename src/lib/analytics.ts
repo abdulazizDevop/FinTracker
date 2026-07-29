@@ -15,13 +15,17 @@
 // ayirilmaydi.
 
 import type {
-  Debt, DebtPayment, Expense, Income, Invoice, Product,
+  Debt, DebtPayment, Expense, GoodsReturn, Income, Invoice, Product,
 } from '../db/schema';
 import { monthOf } from './format';
 
 export interface MonthMetrics {
   month: string;
-  /** Sotilgan tovar hajmi (nakladnoylar summasi, kredit ham kiradi). */
+  /**
+   * Sotilgan tovar hajmi: naqd va kredit nakladnoylari.
+   * Realizatsiya bu yerga **kirmaydi** — u hali sotuv emas, tovar qaytishi
+   * mumkin. U `consignmentGiven` da alohida ko'rsatiladi.
+   */
   sales: number;
   /** Kassaga real kelgan pul. */
   revenue: number;
@@ -37,12 +41,17 @@ export interface MonthMetrics {
   netProfit: number;
   /** Shu oyda kreditga berilgan summa. */
   creditGiven: number;
+  /** Realizatsiyaga berilgan summa (qaytarilganlari ayirilgan). */
+  consignmentGiven: number;
+  /** Realizatsiyadan qaytgan tovar qiymati. */
+  goodsReturned: number;
 }
 
 export function emptyMonth(month: string): MonthMetrics {
   return {
     month, sales: 0, revenue: 0, cogs: 0, expenses: 0, purchases: 0,
-    grossProfit: 0, netProfit: 0, creditGiven: 0,
+    grossProfit: 0, netProfit: 0, creditGiven: 0, consignmentGiven: 0,
+    goodsReturned: 0,
   };
 }
 
@@ -52,6 +61,8 @@ export interface AnalyticsInput {
   expenses: Expense[];
   debts: Debt[];
   payments: DebtPayment[];
+  /** Realizatsiyadan qaytgan tovarlar. Bo'lmasa bo'sh massiv. */
+  returns?: GoodsReturn[];
 }
 
 /** Bitta nakladnoyning to'liq tannarxi. */
@@ -74,18 +85,31 @@ export function monthlyMetrics(input: AnalyticsInput): MonthMetrics[] {
   const salesById = new Map<string, Invoice>();
   for (const inv of input.invoices) {
     const m = touch(monthOf(inv.date));
-    if (inv.kind === 'sale') {
-      salesById.set(inv.id, inv);
-      m.sales += inv.total;
-      if (inv.paymentType === 'credit') {
-        m.creditGiven += inv.total;
-      } else {
-        // Naqd sotuv — tannarx darhol tan olinadi.
-        m.cogs += invoiceCogs(inv);
-      }
-    } else {
+    if (inv.kind !== 'sale') {
       m.purchases += inv.total;
+      continue;
     }
+
+    salesById.set(inv.id, inv);
+
+    if (inv.paymentType === 'consignment') {
+      // Realizatsiya hali sotuv emas — tovar qaytishi mumkin.
+      m.consignmentGiven += inv.total;
+    } else if (inv.paymentType === 'credit') {
+      m.sales += inv.total;
+      m.creditGiven += inv.total;
+    } else {
+      m.sales += inv.total;
+      // Naqd sotuv — tannarx darhol tan olinadi.
+      m.cogs += invoiceCogs(inv);
+    }
+  }
+
+  // Qaytgan tovar realizatsiya hajmini kamaytiradi.
+  for (const ret of input.returns ?? []) {
+    const m = touch(monthOf(ret.date));
+    m.goodsReturned += ret.total;
+    m.consignmentGiven -= ret.total;
   }
 
   for (const inc of input.incomes) {
@@ -166,6 +190,8 @@ export function summarize(months: MonthMetrics[]): Summary {
     grossProfit: acc.grossProfit + m.grossProfit,
     netProfit: acc.netProfit + m.netProfit,
     creditGiven: acc.creditGiven + m.creditGiven,
+    consignmentGiven: acc.consignmentGiven + m.consignmentGiven,
+    goodsReturned: acc.goodsReturned + m.goodsReturned,
   }), { ...emptyMonth('') } as Omit<MonthMetrics, 'month'>);
 
   const marginPercent = totals.revenue > 0
@@ -375,6 +401,8 @@ export interface PeriodReport {
   netProfit: number;
   debtGiven: number;
   debtCollected: number;
+  consignmentGiven: number;
+  goodsReturned: number;
 }
 
 /** Yozuv davrga tushadimi. */
@@ -396,6 +424,7 @@ export function periodReport(input: AnalyticsInput, filter: PeriodFilter): Perio
   const r: PeriodReport = {
     salesCount: 0, sales: 0, revenue: 0, cogs: 0, expenses: 0,
     purchases: 0, grossProfit: 0, netProfit: 0, debtGiven: 0, debtCollected: 0,
+    consignmentGiven: 0, goodsReturned: 0,
   };
 
   const salesById = new Map<string, Invoice>();
@@ -404,14 +433,25 @@ export function periodReport(input: AnalyticsInput, filter: PeriodFilter): Perio
 
     if (!inPeriod(filter, inv.date, inv.createdAt)) continue;
 
-    if (inv.kind === 'sale') {
+    if (inv.kind !== 'sale') {
+      r.purchases += inv.total;
+      continue;
+    }
+
+    if (inv.paymentType === 'consignment') {
+      r.consignmentGiven += inv.total;
+    } else {
       r.salesCount++;
       r.sales += inv.total;
       if (inv.paymentType === 'credit') r.debtGiven += inv.total;
       else r.cogs += invoiceCogs(inv);
-    } else {
-      r.purchases += inv.total;
     }
+  }
+
+  for (const ret of input.returns ?? []) {
+    if (!inPeriod(filter, ret.date, ret.createdAt)) continue;
+    r.goodsReturned += ret.total;
+    r.consignmentGiven -= ret.total;
   }
 
   for (const inc of input.incomes) {

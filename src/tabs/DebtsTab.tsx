@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  Archive, ArchiveRestore, Check, ChevronDown, HandCoins, Minus, Plus,
-  Trash2, TrendingDown, TrendingUp, Truck, Undo2, X,
+  Archive, ArchiveRestore, Check, ChevronDown, HandCoins, Minus, PackageOpen,
+  Plus, Trash2, TrendingDown, TrendingUp, Truck, Undo2, X,
 } from 'lucide-react';
 
 import { idb, type Debt, type DebtDirection } from '../db/schema';
 import * as debtsRepo from '../db/repo/debts';
 import { SectionExport } from '../components/SectionExport';
+import { ReturnGoodsDialog } from '../components/ReturnGoodsDialog';
 import { SupplierReceiptDialog } from '../components/SupplierReceiptDialog';
 import { showError, showToast } from '../components/Toast';
 import { notify } from '../lib/notify';
@@ -27,9 +28,16 @@ export function DebtsTab() {
   const [payingId, setPayingId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [returnDebt, setReturnDebt] = useState<Debt | null>(null);
 
   const all = useLiveQuery(() => idb.debts.toArray(), [], []);
   const payments = useLiveQuery(() => idb.debtPayments.toArray(), [], []);
+
+  // Realizatsiya qarzlarini ajratish uchun — ularda tovarni qaytarish mumkin.
+  const consignmentInvoiceIds = useLiveQuery(async () => {
+    const rows = await idb.invoices.where('kind').equals('sale').toArray();
+    return new Set(rows.filter((i) => i.paymentType === 'consignment').map((i) => i.id));
+  }, [], new Set<string>());
 
   const totals = useMemo(() => {
     const open = all.filter((d) => d.archived === 0 && d.status === 'open');
@@ -327,8 +335,15 @@ export function DebtsTab() {
                       {d.person.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <div className={`font-semibold text-sm truncate ${isClosed ? 'line-through' : ''}`}>
-                        {d.person}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={`font-semibold text-sm truncate ${isClosed ? 'line-through' : ''}`}>
+                          {d.person}
+                        </span>
+                        {d.invoiceId !== null && consignmentInvoiceIds.has(d.invoiceId) && (
+                          <span className="px-1.5 py-0.5 rounded-md bg-blue-400/15 text-blue-400 text-[9px] font-bold shrink-0">
+                            реализация
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs opacity-40 truncate">
                         {d.note || formatDate(d.date)}
@@ -404,6 +419,15 @@ export function DebtsTab() {
                         >
                           <Minus className="w-3 h-3" /> Частично
                         </button>
+                        {/* Realizatsiyada qarzni tovar bilan ham yopish mumkin */}
+                        {d.invoiceId !== null && consignmentInvoiceIds.has(d.invoiceId) && (
+                          <button
+                            onClick={() => setReturnDebt(d)}
+                            className="glass-pill px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 hover:scale-105 active:scale-95 transition-all text-blue-400"
+                          >
+                            <PackageOpen className="w-3 h-3" /> Вернуть товар
+                          </button>
+                        )}
                         <button
                           onClick={() => handleFull(d)}
                           className="glass-pill px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 hover:scale-105 active:scale-95 transition-all text-green-500"
@@ -463,6 +487,8 @@ export function DebtsTab() {
       </div>
 
       <SupplierReceiptDialog open={showReceipt} onClose={() => setShowReceipt(false)} />
+
+      <ReturnGoodsDialog debt={returnDebt} onClose={() => setReturnDebt(null)} />
     </div>
   );
 }

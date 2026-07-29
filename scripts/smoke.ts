@@ -691,6 +691,150 @@ check(
 );
 
 // ─────────────────────────────────────────────────────────────
+console.log('\n21. Realizatsiya — tovar qaytishi bilan');
+
+const returnsRepo = await import('../src/db/repo/returns');
+
+const realProduct = await products.createProduct({
+  name: 'Окно на реализацию', unit: 'шт', purchasePrice: 8000, salePrice: 12000, quantity: 10,
+});
+
+const incomeBeforeReal = await sumIncomes();
+const realSale = await invoices.createSale({
+  customer: 'Партнёр Сергей',
+  items: [{
+    productId: realProduct.id, name: realProduct.name,
+    unit: 'шт', qty: 10, price: 12000, purchasePrice: 8000,
+  }],
+  paymentType: 'consignment',
+  date: '2026-07-25',
+});
+
+eq('nakladnoy turi', realSale.invoice.paymentType, 'consignment');
+eq('ombor kamaydi', (await products.getProduct(realProduct.id))!.quantity, 0);
+eq('daromad yozilmadi', await sumIncomes(), incomeBeforeReal);
+
+const realDebt = (await idb.debts.where('invoiceId').equals(realSale.invoice.id).toArray())[0];
+eq('qarz yaratildi', realDebt.originalAmount, 120000);
+eq('qarz yo\'nalishi', realDebt.direction, 'owed');
+
+// Ismsiz realizatsiya rad etilishi kerak
+let realRejected = false;
+try {
+  await invoices.createSale({
+    customer: '   ',
+    items: [{ productId: realProduct.id, name: 'x', unit: 'шт', qty: 1, price: 1, purchasePrice: 0 }],
+    paymentType: 'consignment',
+  });
+} catch { realRejected = true; }
+check('ismsiz realizatsiya rad etildi', realRejected);
+
+// ── Qaytarish
+const canReturn = await returnsRepo.returnableItems(realSale.invoice.id);
+eq('qaytarish mumkin bo\'lgan miqdor', canReturn[0].remaining, 10);
+eq('hali qaytarilmagan', canReturn[0].returned, 0);
+
+// 4 tasini qaytaramiz
+const ret1 = await returnsRepo.returnGoods(
+  realSale.invoice.id,
+  [{ item: canReturn[0], qty: 4 }],
+  '2026-07-30',
+);
+eq('qaytarilgan summa', ret1.total, 48000);
+eq('ombor to\'ldi', (await products.getProduct(realProduct.id))!.quantity, 4);
+eq('qarz kamaydi', ret1.debtRemaining, 72000);
+check('qarz hali ochiq', !ret1.debtClosed);
+eq('ortiqcha to\'lov yo\'q', ret1.overpaid, 0);
+
+const afterFirst = await returnsRepo.returnableItems(realSale.invoice.id);
+eq('qaytarilgani hisoblandi', afterFirst[0].returned, 4);
+eq('qolgani qaytarilishi mumkin', afterFirst[0].remaining, 6);
+
+// Berilgandan ko'p qaytarib bo'lmasligi kerak
+let tooMuch = false;
+try {
+  await returnsRepo.returnGoods(realSale.invoice.id, [{ item: afterFirst[0], qty: 7 }]);
+} catch { tooMuch = true; }
+check('berilgandan ko\'p qaytarib bo\'lmadi', tooMuch);
+
+// ── Qolgan 6 tasi uchun to'lov
+const beforePay = await sumIncomes();
+const payRes = await debts.payDebt(realDebt.id, 72000, '2026-08-05');
+check('qarz yopildi', payRes.closed);
+eq('daromad to\'lovda yozildi', (await sumIncomes()) - beforePay, 72000);
+
+// ── Qaytarishni bekor qilish
+const returnsList = await returnsRepo.listReturns(realSale.invoice.id);
+eq('bitta qaytarish yozuvi', returnsList.length, 1);
+await returnsRepo.revertReturn(returnsList[0].id);
+eq('tovar yana ketdi', (await products.getProduct(realProduct.id))!.quantity, 0);
+eq('qarz tiklandi', (await debts.getDebt(realDebt.id))!.remainingAmount, 48000);
+eq('qarz yana ochiq', (await debts.getDebt(realDebt.id))!.status, 'open');
+
+// ── Kreditda qaytarish taqiqlanishi kerak
+const creditOnly = await invoices.createSale({
+  customer: 'Обычный долг',
+  items: [{ productId: realProduct.id, name: realProduct.name, unit: 'шт', qty: 0, price: 12000, purchasePrice: 8000 }],
+  paymentType: 'credit',
+  date: '2026-07-26',
+});
+let creditReturnBlocked = false;
+try {
+  await returnsRepo.returnGoods(creditOnly.invoice.id, [
+    { item: creditOnly.invoice.items[0], qty: 1 },
+  ]);
+} catch { creditReturnBlocked = true; }
+check('kredit nakladnoyidan qaytarib bo\'lmaydi', creditReturnBlocked);
+
+// ─────────────────────────────────────────────────────────────
+console.log('\n22. Analitika: realizatsiya savdoga kirmaydi');
+
+const realFixture = {
+  invoices: [
+    inv({
+      id: 'cons1', number: 10, total: 120000, paymentType: 'consignment', date: '2026-07-25',
+      createdAt: '2026-07-25T10:00:00.000Z',
+      items: [{ productId: 'p9', name: 'Окно', unit: 'шт' as const, qty: 10, price: 12000, purchasePrice: 8000 }],
+    }),
+    inv({
+      id: 'cash9', number: 11, total: 24000, paymentType: 'cash', date: '2026-07-26',
+      createdAt: '2026-07-26T10:00:00.000Z',
+      items: [{ productId: 'p9', name: 'Окно', unit: 'шт' as const, qty: 2, price: 12000, purchasePrice: 8000 }],
+    }),
+  ],
+  incomes: [
+    { id: 'ri1', description: 'Продажа', amount: 24000, date: '2026-07-26', category: 'Касса', source: 'sale' as const, refId: 'cash9', createdAt: '2026-07-26T10:00:00.000Z' },
+  ],
+  expenses: [],
+  debts: [
+    { id: 'rd1', direction: 'owed' as const, person: 'Партнёр', invoiceId: 'cons1', note: '', originalAmount: 120000, remainingAmount: 72000, status: 'open' as const, archived: 0 as const, date: '2026-07-25', closedAt: null, createdAt: '2026-07-25T10:00:00.000Z' },
+  ],
+  payments: [],
+  returns: [
+    { id: 'rr1', invoiceId: 'cons1', debtId: 'rd1', total: 48000, date: '2026-07-30', createdAt: '2026-07-30T12:00:00.000Z', items: [{ productId: 'p9', name: 'Окно', unit: 'шт' as const, qty: 4, price: 12000, purchasePrice: 8000 }] },
+  ],
+};
+
+const realMetrics = analytics.monthlyMetrics(realFixture);
+const julyReal = realMetrics.find((m) => m.month === '2026-07')!;
+
+eq('savdoga faqat naqd kirdi', julyReal.sales, 24000);
+// 120 000 berildi, 48 000 qaytdi → 72 000 mijozda
+eq('realizatsiyada qolgan', julyReal.consignmentGiven, 72000);
+eq('qaytgan tovar', julyReal.goodsReturned, 48000);
+eq('tannarx faqat naqd sotuvdan', julyReal.cogs, 16000);
+eq('sof foyda realizatsiyadan ta\'sirlanmadi', julyReal.netProfit, 8000);
+
+const realPeriod = analytics.periodReport(realFixture, {
+  from: '2026-07-01T00:00:00.000Z',
+  to: '2026-07-31T23:59:59.000Z',
+  mode: 'date',
+});
+eq('davr: sotuvlar soni realizatsiyasiz', realPeriod.salesCount, 1);
+eq('davr: realizatsiya alohida', realPeriod.consignmentGiven, 72000);
+eq('davr: sof foyda', realPeriod.netProfit, 8000);
+
+// ─────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`);
 console.log(`Natija: ${passed} o'tdi, ${failed} yiqildi`);
 console.log('─'.repeat(50));

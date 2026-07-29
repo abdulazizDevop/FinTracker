@@ -19,8 +19,8 @@ interface BackupFile {
 }
 
 const TABLE_NAMES = [
-  'products', 'invoices', 'debts', 'debtPayments', 'incomes', 'expenses',
-  'budgets', 'tasks', 'goals', 'goalContributions',
+  'products', 'invoices', 'returns', 'debts', 'debtPayments', 'incomes',
+  'expenses', 'budgets', 'tasks', 'goals', 'goalContributions',
 ] as const;
 
 /** Butun bazani JSON'ga yig'adi (sozlamalar — parol hash'i kirmaydi). */
@@ -164,7 +164,8 @@ export async function buildAllSheets(): Promise<SheetSpec[]> {
         'Тип': i.kind === 'sale' ? 'Продажа' : 'Приход',
         'Контрагент': i.customer,
         'Позиций': i.items.length,
-        'Оплата': i.paymentType === 'credit' ? 'В долг' : 'Наличные',
+        'Операция': i.paymentType === 'credit' ? 'В долг'
+          : i.paymentType === 'consignment' ? 'Реализация' : 'Наличные',
         'Сумма': i.total,
         'Дата': formatDate(i.date),
       })),
