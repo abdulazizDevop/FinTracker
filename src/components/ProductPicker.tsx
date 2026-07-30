@@ -105,8 +105,10 @@ export function ProductPicker({
                   ост.: {formatQty(p.quantity)} {p.unit}
                 </div>
               </div>
-              <span className="text-sm font-bold text-green-500 shrink-0">
-                {formatCurrency(p.salePrice)}
+              <span className={`text-sm font-bold shrink-0 ${
+                p.salePrice > 0 ? 'text-green-500' : 'text-amber-500 text-[11px]'
+              }`}>
+                {p.salePrice > 0 ? formatCurrency(p.salePrice) : 'цена не указана'}
               </span>
             </button>
           ))}

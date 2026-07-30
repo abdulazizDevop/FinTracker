@@ -40,7 +40,7 @@ export function QuickProductDialog({ open, prefillName, onClose, onCreated }: Pr
 
   const handleSave = async () => {
     if (!isValid(form)) {
-      showToast('Укажите название и цену продажи', 'error');
+      showToast('Укажите название товара', 'error');
       return;
     }
     setSaving(true);

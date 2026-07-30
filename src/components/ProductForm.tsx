@@ -20,14 +20,20 @@ export function toProductInput(v: ProductFormValue): ProductInput {
     name: v.name.trim(),
     unit: v.unit,
     purchasePrice: v.purchasePrice ? parseFloat(v.purchasePrice) : 0,
-    salePrice: parseFloat(v.salePrice),
+    salePrice: v.salePrice ? parseFloat(v.salePrice) : 0,
     quantity: v.quantity ? parseFloat(v.quantity) : 0,
   };
 }
 
+/**
+ * Faqat nom majburiy.
+ *
+ * Narxlar ixtiyoriy (klient talabi): oyna biznesida narx ko'pincha o'lchamga
+ * qarab sotuv paytida aniqlanadi, tovarni katalogga kiritishda esa hali
+ * ma'lum bo'lmaydi. Narxsiz tovar kassaga tushadi va narxi savatda kiritiladi.
+ */
 export function isValid(v: ProductFormValue): boolean {
-  const sale = parseFloat(v.salePrice);
-  return v.name.trim().length > 0 && Number.isFinite(sale) && sale > 0;
+  return v.name.trim().length > 0;
 }
 
 interface Props {
@@ -41,7 +47,7 @@ interface Props {
 /**
  * Mahsulot maydonlari (TZ §1) — «Товары» bo'limida ham, kassadagi tez
  * qo'shish oynasida ham bir xil forma ishlatiladi.
- * Majburiy: nomi va sotuv narxi. Ixtiyoriy: xarid narxi, miqdor.
+ * Majburiy: faqat nomi.
  */
 export function ProductForm({ value, onChange, onSubmit, autoFocus }: Props) {
   const set = <K extends keyof ProductFormValue>(key: K, v: ProductFormValue[K]) =>
@@ -74,7 +80,7 @@ export function ProductForm({ value, onChange, onSubmit, autoFocus }: Props) {
           />
         </div>
         <div>
-          <label className="text-[10px] opacity-40 px-1 mb-1 block">Цена продажи *</label>
+          <label className="text-[10px] opacity-40 px-1 mb-1 block">Цена продажи</label>
           <input
             type="text" inputMode="decimal" placeholder="0" value={value.salePrice}
             onChange={(e) => set('salePrice', num(e.target.value))}
@@ -83,6 +89,10 @@ export function ProductForm({ value, onChange, onSubmit, autoFocus }: Props) {
           />
         </div>
       </div>
+
+      <p className="text-[10px] opacity-35 px-1 -mt-1 leading-relaxed">
+        Цены можно не заполнять — тогда цену укажете при продаже
+      </p>
 
       <div>
         <label className="text-[10px] opacity-40 px-1 mb-1 block">Количество</label>

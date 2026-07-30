@@ -64,7 +64,7 @@ export function ProductsTab() {
 
   const handleSave = async () => {
     if (!isValid(form)) {
-      showToast('Укажите название и цену продажи', 'error');
+      showToast('Укажите название товара', 'error');
       return;
     }
     setSaving(true);
@@ -304,8 +304,10 @@ export function ProductsTab() {
                   <div className="min-w-0 flex-1">
                     <div className="font-semibold text-sm truncate">{p.name}</div>
                     <div className="flex items-center gap-2 mt-1 flex-wrap">
-                      <span className="text-xs font-bold text-green-500">
-                        {formatCurrency(p.salePrice)}
+                      <span className={`text-xs font-bold ${
+                        p.salePrice > 0 ? 'text-green-500' : 'text-amber-500'
+                      }`}>
+                        {p.salePrice > 0 ? formatCurrency(p.salePrice) : 'цена не указана'}
                       </span>
                       {p.purchasePrice > 0 && (
                         <span className="text-[10px] opacity-40">
