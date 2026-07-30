@@ -252,9 +252,6 @@ export function CashTab() {
     }
   };
 
-  /** Narxi qo'yilmagan qator bo'lsa chek pробilmaydi. */
-  const missingPrice = items.some((i) => i.price <= 0);
-
   const buildSheets = async () => {
     const rows = await idb.invoices.where('kind').equals('sale').toArray();
     return [{
@@ -308,7 +305,7 @@ export function CashTab() {
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium truncate">{i.name}</div>
                     <div className={`text-[10px] ${i.price > 0 ? 'opacity-40' : 'text-amber-500'}`}>
-                      {i.price > 0 ? `${formatCurrency(i.price)} / ${i.unit}` : 'укажите цену'}
+                      {i.price > 0 ? `${formatCurrency(i.price)} / ${i.unit}` : 'без цены'}
                       {i.productId && ` · ост. ${formatQty(i.stock)}`}
                     </div>
                   </div>
@@ -394,21 +391,13 @@ export function CashTab() {
 
       {/* Klient talabi: tur nakladnoy tayyor bo'lgach tanlanadi */}
       {items.length > 0 && (
-        <>
-          <button
-            onClick={() => setIssueOpen(true)}
-            disabled={missingPrice}
-            className="action-btn-3d action-btn-income w-full !py-4 !text-base disabled:opacity-40"
-          >
-            <PackageCheck className="w-5 h-5" />
-            <span>Выдать товар · {formatCurrency(total)}</span>
-          </button>
-          {missingPrice && (
-            <p className="text-[11px] text-amber-500 text-center -mt-2">
-              Укажите цену у выделенных позиций
-            </p>
-          )}
-        </>
+        <button
+          onClick={() => setIssueOpen(true)}
+          className="action-btn-3d action-btn-income w-full !py-4 !text-base"
+        >
+          <PackageCheck className="w-5 h-5" />
+          <span>Выдать товар · {formatCurrency(total)}</span>
+        </button>
       )}
 
       {(items.length > 0 || sorted.length > 0) && (
