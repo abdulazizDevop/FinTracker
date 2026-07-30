@@ -244,6 +244,52 @@ const capped = await pool.query('SELECT count(*)::int AS n FROM backups');
 eq(`saqlanadigan nusxalar ${config.backupKeep} tadan oshmadi`, capped.rows[0]?.n, config.backupKeep);
 
 // ─────────────────────────────────────────────────────────────
+console.log('\n9. Avtomatik zaxira va kunlik saqlash');
+
+await pool.query('TRUNCATE backups');
+
+const auto = await call('POST', '/api/backup', { payload: { a: 1 }, kind: 'auto' }, token2);
+eq('avtomatik nusxa saqlandi', auto.status, 200);
+const kinds = await pool.query<{ kind: string }>('SELECT kind FROM backups');
+eq('turi «auto» deb yozildi', kinds.rows[0]?.kind, 'auto');
+
+await call('POST', '/api/backup', { payload: { b: 2 } }, token2);
+const manual = await pool.query<{ kind: string }>(
+  "SELECT kind FROM backups ORDER BY created_at DESC LIMIT 1",
+);
+eq('tur ko\'rsatilmasa «manual»', manual.rows[0]?.kind, 'manual');
+
+// Eski kunlardagi nusxalar tozalanmasligini tekshiramiz: bugungi kunga
+// ko'p nusxa, oldingi kunlarga bittadan qo'yamiz.
+await pool.query('TRUNCATE backups');
+for (let day = 1; day <= 5; day++) {
+  await pool.query(
+    `INSERT INTO backups (payload, size_bytes, note, kind, created_at)
+     VALUES ('{"d":1}'::jsonb, 10, 'старый', 'auto', now() - ($1 || ' days')::interval)`,
+    [String(day)],
+  );
+}
+const oldCount = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM backups');
+eq('5 ta eski kun qo\'yildi', oldCount.rows[0]?.n, 5);
+
+// Bugun ko'p avtomatik nusxa — chegaradan oshirib yuboramiz.
+for (let i = 0; i < config.backupKeep + 10; i++) {
+  await call('POST', '/api/backup', { payload: { i }, kind: 'auto' }, token2);
+}
+
+const after = await pool.query<{ n: number }>('SELECT count(*)::int AS n FROM backups');
+const oldSurvived = await pool.query<{ n: number }>(
+  "SELECT count(*)::int AS n FROM backups WHERE note = 'старый'",
+);
+
+eq('eski kunlardagi nusxalar saqlanib qoldi', oldSurvived.rows[0]?.n, 5);
+check(
+  'bugungi nusxalar chegarada ushlandi',
+  (after.rows[0]?.n ?? 0) <= config.backupKeep + 5,
+  `jami ${after.rows[0]?.n}`,
+);
+
+// ─────────────────────────────────────────────────────────────
 console.log(`\n${'─'.repeat(50)}`);
 console.log(`Natija: ${passed} o'tdi, ${failed} yiqildi`);
 console.log('─'.repeat(50));

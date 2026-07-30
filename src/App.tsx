@@ -7,6 +7,7 @@ import { Animated3DBackground } from './AnimatedBackground';
 import { useTheme } from './context/ThemeContext';
 import { BellToggle } from './components/BellToggle';
 import { ToastHost, showToast } from './components/Toast';
+import { RestorePrompt } from './components/RestorePrompt';
 
 import { OperationsTab } from './tabs/OperationsTab';
 import { CashTab } from './tabs/CashTab';
@@ -22,6 +23,7 @@ import * as settingsRepo from './db/repo/settings';
 import * as tasksRepo from './db/repo/tasks';
 import * as api from './lib/api';
 import { syncReminders } from './lib/push';
+import { checkRestoreOffer, startSync, type RestoreOffer } from './lib/sync';
 import { notify, requestNotificationPermission } from './lib/notify';
 import { formatDateTime } from './lib/format';
 
@@ -71,6 +73,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(hasValidSession);
 
+  const [restoreOffer, setRestoreOffer] = useState<RestoreOffer | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [lockSeconds, setLockSeconds] = useState(0);
@@ -193,6 +196,26 @@ export default function App() {
     if (isAuthenticated) void requestNotificationPermission();
   }, [isAuthenticated]);
 
+  // ===== SERVERGA AVTOMATIK ZAXIRA =====
+  // Ma'lumot IndexedDB da yashaydi, ya'ni brauzer keshini tozalash yoki
+  // telefonni almashtirish uni yo'q qiladi. Har o'zgarishdan keyin nusxa
+  // o'zi serverga ketadi, baza bo'sh bo'lsa esa tiklash taklif qilinadi.
+  useEffect(() => {
+    if (!isAuthenticated || !ready || !api.apiConfigured) return;
+
+    startSync();
+
+    let cancelled = false;
+    // Token kirishdan keyin biroz kechikib keladi — kutib olamiz.
+    const t = setTimeout(() => {
+      checkRestoreOffer()
+        .then((offer) => { if (!cancelled && offer) setRestoreOffer(offer); })
+        .catch(() => { /* server yo'q bo'lsa taklif ham yo'q */ });
+    }, 2500);
+
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [isAuthenticated, ready]);
+
   // ===== ESLATMALARNI SERVERGA SINXRONLASH =====
   // Server ochiq vazifalarning muddatlarini bilishi kerak — u ilova yopiq
   // bo'lganda push yuboradi. Butun `tasks` jadvalini sync qilish shart emas:
@@ -271,6 +294,14 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {isAuthenticated && restoreOffer && (
+        <RestorePrompt
+          offer={restoreOffer}
+          onDone={() => setRestoreOffer(null)}
+          onDismiss={() => setRestoreOffer(null)}
+        />
       )}
 
       {isDark && <Animated3DBackground />}

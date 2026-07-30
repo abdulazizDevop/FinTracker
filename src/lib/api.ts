@@ -226,15 +226,21 @@ export interface BackupMeta {
   id: string;
   size_bytes: number;
   note: string;
+  kind?: 'auto' | 'manual';
   created_at: string;
 }
 
 export async function uploadBackup(
   payload: unknown,
   note = '',
+  kind: 'auto' | 'manual' = 'manual',
 ): Promise<{ ok: boolean; error?: string }> {
   try {
-    await request('/api/backup', { method: 'POST', body: { payload, note }, timeoutMs: 30_000 });
+    await request('/api/backup', {
+      method: 'POST',
+      body: { payload, note, kind },
+      timeoutMs: 30_000,
+    });
     return { ok: true };
   } catch (e) {
     if (e instanceof ApiError) return { ok: false, error: e.message };

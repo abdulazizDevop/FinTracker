@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  BellRing, CloudOff, CloudUpload, Download, RefreshCw, Server, Smartphone,
+  BellRing, Check, CloudOff, CloudUpload, Download, RefreshCw, Server,
+  Smartphone, TriangleAlert,
 } from 'lucide-react';
 
 import * as api from '../lib/api';
 import * as push from '../lib/push';
 import { buildBackup, restoreBackupJson } from '../lib/backup';
 import { markBackupDone } from '../db/repo/settings';
+import { flush, subscribeSync, type SyncState } from '../lib/sync';
 import { showError, showToast } from './Toast';
 import { formatDateTime } from '../lib/format';
 
@@ -31,6 +33,9 @@ export function ServerPanel() {
   const [pushStatus, setPushStatus] = useState<push.PushStatus>('off');
   const [backups, setBackups] = useState<api.BackupMeta[]>([]);
   const [busy, setBusy] = useState(false);
+  const [sync, setSync] = useState<SyncState>({ status: 'off' });
+
+  useEffect(() => subscribeSync(setSync), []);
 
   const refresh = useCallback(async () => {
     setChecking(true);
@@ -80,7 +85,7 @@ export function ServerPanel() {
     setBusy(true);
     try {
       const payload = await buildBackup();
-      const res = await api.uploadBackup(payload, 'вручную');
+      const res = await api.uploadBackup(payload, 'вручную', 'manual');
       if (res.ok) {
         await markBackupDone();
         setBackups(await api.listBackups());
@@ -224,6 +229,38 @@ export function ServerPanel() {
                 ? `Последняя: ${formatDateTime(backups[0].created_at)}`
                 : 'Пока нет копий'}
             </div>
+          </div>
+        </div>
+
+        {/* Avtomatik saqlash holati — foydalanuvchi ishonchi uchun */}
+        <div className="glass-inner rounded-2xl p-3 mb-3 flex items-start gap-2">
+          {sync.status === 'error'
+            ? <TriangleAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+            : sync.status === 'syncing' || sync.status === 'pending'
+              ? <RefreshCw className={`w-4 h-4 shrink-0 mt-0.5 text-purple-400 ${sync.status === 'syncing' ? 'animate-spin' : ''}`} />
+              : <Check className="w-4 h-4 shrink-0 mt-0.5 text-green-500" />}
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold">
+              {sync.status === 'error' ? 'Автосохранение не прошло'
+                : sync.status === 'syncing' ? 'Сохраняем…'
+                : sync.status === 'pending' ? 'Есть несохранённые изменения'
+                : 'Данные сохраняются автоматически'}
+            </div>
+            <div className="text-[10px] opacity-40 mt-0.5 leading-relaxed">
+              {sync.status === 'error'
+                ? sync.error
+                : sync.status !== 'off' && sync.lastAt
+                  ? `Последняя запись: ${formatDateTime(sync.lastAt)}`
+                  : 'После первого изменения копия уйдёт на сервер'}
+            </div>
+            {(sync.status === 'pending' || sync.status === 'error') && (
+              <button
+                onClick={() => { void flush(true); }}
+                className="mt-2 glass-pill px-3 py-1.5 rounded-full text-[10px] font-semibold active:scale-95 transition-all"
+              >
+                Сохранить сейчас
+              </button>
+            )}
           </div>
         </div>
 

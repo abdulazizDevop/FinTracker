@@ -14,6 +14,31 @@ import {
   broadcast, deleteReminders, removeSubscription, saveSubscription, upsertReminder,
 } from '../push.js';
 
+/**
+ * Eski nusxalarni tozalaydi.
+ *
+ * Ikki qatlam saqlanadi:
+ *   • oxirgi `backupKeep` ta nusxa — bugungi ishni bir necha qadam orqaga
+ *     qaytarish uchun;
+ *   • har kunning oxirgi nusxasi (30 kun) — «kechagi holat» ni tiklash uchun.
+ *
+ * Faqat «oxirgi N ta» qoldirilsa, avtomatik nusxalar bir soatda o'sha N ni
+ * to'ldirib, kechagi ma'lumotni siqib chiqarardi.
+ */
+async function prune(): Promise<void> {
+  await pool.query(
+    `DELETE FROM backups
+      WHERE id NOT IN (SELECT id FROM backups ORDER BY created_at DESC LIMIT $1)
+        AND id NOT IN (
+          SELECT DISTINCT ON ((created_at AT TIME ZONE 'UTC')::date) id
+            FROM backups
+           WHERE created_at > now() - interval '30 days'
+           ORDER BY (created_at AT TIME ZONE 'UTC')::date DESC, created_at DESC
+        )`,
+    [config.backupKeep],
+  );
+}
+
 /** Himoyalangan endpoint uchun tekshiruv. */
 async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<boolean> {
   if (await verifyRequest(req)) return true;
@@ -163,27 +188,25 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/backup', async (req, reply) => {
     if (!(await requireAuth(req, reply))) return;
 
-    const body = req.body as { payload?: unknown; note?: unknown } | undefined;
+    const body = req.body as {
+      payload?: unknown; note?: unknown; kind?: unknown;
+    } | undefined;
+
     if (!body?.payload || typeof body.payload !== 'object') {
       return reply.code(400).send({ error: 'Нет данных для сохранения' });
     }
 
+    const kind = body.kind === 'auto' ? 'auto' : 'manual';
     const serialized = JSON.stringify(body.payload);
+
     const { rows } = await pool.query<{ id: string; created_at: Date }>(
-      `INSERT INTO backups (payload, size_bytes, note)
-       VALUES ($1::jsonb, $2, $3)
+      `INSERT INTO backups (payload, size_bytes, note, kind)
+       VALUES ($1::jsonb, $2, $3, $4)
        RETURNING id, created_at`,
-      [serialized, Buffer.byteLength(serialized), asString(body.note)],
+      [serialized, Buffer.byteLength(serialized), asString(body.note), kind],
     );
 
-    // Eski nusxalarni tozalab turamiz — disk cheksiz emas.
-    await pool.query(
-      `DELETE FROM backups
-        WHERE id NOT IN (
-          SELECT id FROM backups ORDER BY created_at DESC LIMIT $1
-        )`,
-      [config.backupKeep],
-    );
+    await prune();
 
     return { ok: true, id: rows[0]?.id, createdAt: rows[0]?.created_at };
   });
@@ -191,7 +214,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/backup', async (req, reply) => {
     if (!(await requireAuth(req, reply))) return;
     const { rows } = await pool.query(
-      `SELECT id, size_bytes, note, created_at
+      `SELECT id, size_bytes, note, kind, created_at
          FROM backups ORDER BY created_at DESC LIMIT 100`,
     );
     return { backups: rows };
