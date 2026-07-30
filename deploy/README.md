@@ -188,13 +188,19 @@ Serverdan tashqariga ham chiqarish tavsiya etiladi (Timeweb S3, ~2 ₽/GB).
 ## 10. Yangilash
 
 ```bash
-cd /opt/imran
-git pull
-npm ci
-VITE_API_URL=https://ВАШ_ДОМЕН npm run build
-rm -rf deploy/www && cp -r dist deploy/www
-cd deploy && docker compose up -d --build backend
+cd /opt/imran && ./deploy/update.sh
 ```
+
+Skript kodni tortadi, frontend'ni to'g'ri domen bilan yig'adi, e'lon qiladi
+va natijani tekshiradi.
+
+> ⚠️ **`rm -rf deploy/www` qilmang.** Bu papka Caddy konteyneriga
+> bind-mount qilingan. O'chirsangiz konteyner ichidagi mount o'chirilgan
+> papkaga ishora qilib qoladi va fayllarni qayta nusxalasangiz ham
+> **hamma narsa 404 qaytaradi** — `/api/health` ishlaydi, sayt esa yo'q.
+> Agar shunday bo'lib qolgan bo'lsa: `docker compose restart caddy`.
+>
+> `update.sh` papkani o'chirmaydi, faqat ichini almashtiradi.
 
 Service Worker `autoUpdate` rejimida — foydalanuvchi ilovani keyingi
 ochganda yangi versiya o'zi tortiladi.
@@ -226,6 +232,8 @@ serverni yeb qo'ymaydi.
 | Build OOM | 2 GB RAM | swap qo'shing yoki lokal build qiling |
 | `429 Too Many Requests` image tortishda | Docker Hub IP limiti | `daemon.json` da `mirror.gcr.io` (1-bosqich) |
 | `pushEnabled: false` | VAPID `.env` da yo'q | 7-bosqichni takrorlang, `grep VAPID .env` |
+| Sayt 404, lekin `/api/health` 200 | `deploy/www` o'chirilgan → bind-mount buzilgan | `docker compose restart caddy` |
+| Logotip/PWA ishlamaydi | `manifest.webmanifest` yoki icon'lar 404 | yuqoridagi bilan bir xil sabab |
 
 ## Xavfsizlik eslatmasi
 
